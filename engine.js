@@ -1,8 +1,8 @@
-/* TradeLab 引擎 v1.0.1 — 移植自回測引擎 v1.0.1（Python），瀏覽器與 node 共用
+/* TradeLab 引擎 v1.0.2 — 移植自回測引擎 v1.0.1（Python），瀏覽器與 node 共用
    資料：px[ticker] = {ts,o,c,v,splits}（Yahoo 原樣）、ref（靜態歷史 EPS／股利／減資）、user（Sheets 紀錄） */
 (function (root) {
 'use strict';
-const ENGINE_VERSION = '1.0.1';
+const ENGINE_VERSION = '1.0.2';
 const TICKERS = ['2327', '2492', '3026', '0053'], STOCKS = ['2327', '2492', '3026'];
 const NAMES = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂', '0053': '0053' };
 const FEE = 0.001425, FEE_MIN = 20, TAX_STK = 0.003, TAX_ETF = 0.001, SLIP = 0.001, LOT = 1000;
@@ -375,7 +375,13 @@ function diagnose(M, basis, day) {
   const Q = M.quantiles(basis, 750), out = [];
   for (const t of STOCKS) {
     const S = M.s[t], qq = Q[t][day] || {}, pe = M.pe[t + basis][day], eps = M.eps[t + basis][day];
-    out.push({ t, name: NAMES[t], close: S.native_c[day], traded: S.vol[day] > 0, eps, pe, p25: qq.p25, p50: qq.p50, p75: qq.p75, pct: qq.pct,
+    const tr = S.trading, k = bisectL(tr, day) + (S.vol[day] > 0 ? 1 : 0), win = n => tr.slice(Math.max(0, k - n), k);
+    const avg = (arr, f) => arr.length ? arr.reduce((a, d) => a + f(d), 0) / arr.length : null;
+    const w20 = win(20), w60 = win(60), w5 = win(6);
+    const tech = { ma20: avg(w20, d => S.full_c[d]), ma60: avg(w60, d => S.full_c[d]), vol: S.vol[tr[k - 1]], vol20: avg(w20, d => S.vol[d]),
+      chg5: w5.length === 6 ? S.full_c[w5[5]] / S.full_c[w5[0]] - 1 : null, hi20: Math.max(...w20.map(d => S.full_c[d])), lo20: Math.min(...w20.map(d => S.full_c[d])),
+      chg1: k >= 2 ? S.full_c[tr[k - 1]] / S.full_c[tr[k - 2]] - 1 : null };
+    out.push({ t, name: NAMES[t], close: S.native_c[day], traded: S.vol[day] > 0, eps, pe, p25: qq.p25, p50: qq.p50, p75: qq.p75, pct: qq.pct, tech,
       ma5: M.ma5[t][day], above: S.full_c[day] > M.ma5[t][day], epsOk: eps > 0, peOk: pe != null && qq.p25 != null && pe <= qq.p25, flag: M.flag[t + basis][day] });
   }
   return out;
