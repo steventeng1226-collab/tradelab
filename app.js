@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.0.7 */
+/* TradeLab 前端 v1.0.8 */
 'use strict';
-const APP_VERSION = '1.0.7';
+const APP_VERSION = '1.0.8';
 const $ = s => document.querySelector(s);
 const N = TL.NAMES;
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -81,11 +81,11 @@ function render() {
   $('#clock').textContent = `台 ${m.hm}｜越 ${tw2vn(m.hm)}`;
   renderStatus();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === st.page));
-  $('#main').innerHTML = ({ home, decide, rules, perf, pdca })[st.page]();
+  $('#main').innerHTML = ({ home, decide, market, rules, perf, pdca })[st.page]();
   bindPage();
   window.scrollTo(0, 0);
 }
-function go(p) { st.page = p; render(); }
+function go(p) { st.page = p; render(); if (p === 'market') loadMarket(false); }
 
 // ---------- ① 首頁 ----------
 function home() {
@@ -148,21 +148,75 @@ function epsDue() {
 }
 
 // ---------- 國際參考行情 ----------
-function intlCard(title) {
+// 時間一律換成台灣時間（例：美股 12/18 收盤＝台灣 12/19 05:00），避免把隔夜資料看成前一天
+const twTime = t => t && t.length >= 16 ? t.slice(5, 7) + '/' + t.slice(8, 10) + ' ' + t.slice(11, 16) : '—';
+const fmtPx = v => v == null ? '—' : (+v).toLocaleString('zh-TW', { maximumFractionDigits: 2, minimumFractionDigits: v < 1000 ? 2 : 0 });
+const INTL_SHOW = { 1: ['TXF:N', '^SOX', 'TSM'], 2: TLS.INTL_TIERS.filter(it => it.tier === 2).map(it => it.sym), 3: ['VSH', 'TXF:D', ...TLS.INTL_TIERS.filter(it => it.tier === 3).map(it => it.sym)] };
+const intlName = (sym, x) => ({ 'TXF:N': '台指期夜盤', 'TXF:D': '台指期日盤', 'VSH': '威世' })[sym] || (TLS.INTL_TIERS.find(it => it.sym === sym) || {}).name || (x && x.name) || sym;
+function intlCard(title, coreOnly) {
   const L = (st.data.intl || []).filter(x => x.sym), by = {}; L.forEach(x => { by[x.sym] = x; });
   if (!L.length) return '';
   const f = L.map(x => x.fetched).sort().pop() || '';
-  const rows = tr => TLS.INTL_TIERS.filter(it => it.tier === tr).map(it => { const x = by[it.sym]; return x ? `<tr><td>${esc(it.name)}</td><td>${x.date ? x.date.slice(5) : '—'}</td><td>${x.close != null ? (+x.close).toLocaleString('zh-TW', { maximumFractionDigits: 2 }) : '失敗'}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td></tr>` : ''; }).join('');
-  const tbl = tr => `<table class="cmp"><tr><th>${['', '核心連動指標', '亞洲同業', '其他國際市場'][tr]}</th><th>日期</th><th>收盤</th><th>漲跌</th></tr>${rows(tr)}</table>`;
-  return `<div class="card tight"><b>${title}</b>${tbl(1)}
-    <details><summary>亞洲同業（盤中觀察，待驗證）</summary>${tbl(2)}</details>
-    <details><summary>其他國際市場（與費半高度相關）</summary>${tbl(3)}</details>
-    <div class="foot"><span class="muted">只有數據、不含 AI 意見｜抓取 ${esc(f.slice(5, 16).replace('T', ' '))}（台灣）</span><button class="btn small" id="intlRefresh">重抓</button></div></div>`;
+  const rows = tr => INTL_SHOW[tr].map(sym => { const x = by[sym]; if (!x) return sym.startsWith('TXF') ? `<tr><td>${intlName(sym)}</td><td colspan="3" class="muted">後端更新後出現</td></tr>` : ''; return `<tr><td>${esc(intlName(sym, x))}</td><td>${twTime(x.time)}</td><td>${x.close != null ? fmtPx(x.close) : '失敗'}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td></tr>`; }).join('');
+  const tbl = tr => `<table class="cmp"><tr><th>${['', '核心連動指標', '亞洲同業', '其他國際市場'][tr]}</th><th>台灣時間</th><th>收盤</th><th>漲跌</th></tr>${rows(tr)}</table>`;
+  const more = coreOnly ? '' : `<details><summary>亞洲同業（盤中觀察，待驗證）</summary>${tbl(2)}</details>
+    <details><summary>其他國際市場（威世、台指期日盤等）</summary>${tbl(3)}</details>`;
+  return `<div class="card tight"><b>${title}</b>${tbl(1)}${more}
+    <div class="foot"><span class="muted">夜盤比日盤收盤｜抓取 ${esc(twTime(f))}</span><span>${coreOnly ? '<button class="btn small" data-go="market">市場 ›</button>' : ''}<button class="btn small" id="intlRefresh">重抓</button></span></div></div>`;
 }
 function intlText() {
   const L = (st.data.intl || []).filter(x => x.sym), by = {}; L.forEach(x => { by[x.sym] = x; });
-  const out = [1, 2, 3].map(tr => `【${TLS.TIER_NAME[tr]}】` + TLS.INTL_TIERS.filter(it => it.tier === tr).map(it => { const x = by[it.sym]; return x ? `${it.name}（${it.sym}）${x.date || '—'} 收 ${x.close ?? '—'}，${pct(x.chg, 2)}；${it.note}` : `${it.name}：缺值`; }).join('\n'));
-  return out.join('\n') + `\n（抓取時間：台灣 ${(L.map(x => x.fetched).sort().pop() || '').replace('T', ' ')}；來源 Yahoo Finance；日韓盤中報價可能延遲約 20 分鐘）`;
+  const n = by['TXF:N'];
+  const txf = n && n.close != null ? `台指期夜盤（近月）台灣 ${twTime(n.time)} 收 ${n.close}，${pct(n.chg, 2)}（對日盤收盤）；台股隔夜情緒，未做連動統計驗證` : '台指期夜盤：缺值';
+  const out = [1, 2, 3].map(tr => `【${TLS.TIER_NAME[tr]}】` + (tr === 1 ? txf + '\n' : '') + TLS.INTL_TIERS.filter(it => it.tier === tr).map(it => { const x = by[it.sym]; return x ? `${it.name}（${it.sym}）台灣 ${twTime(x.time)} 收 ${x.close ?? '—'}，${pct(x.chg, 2)}；${it.note}` : `${it.name}：缺值`; }).join('\n'));
+  return out.join('\n') + `\n（時間皆為台灣時間；抓取 ${(L.map(x => x.fetched).sort().pop() || '').replace('T', ' ')}；來源 Yahoo Finance、期交所；日韓盤中報價可能延遲約 20 分鐘）`;
+}
+
+// ---------- 市場頁（只顯示公開行情；近 20 日收盤走勢；盤中不自動更新） ----------
+const MK_CACHE = '/tradelab-market.json';
+async function loadMarket(force) {
+  if (!st.mk) { try { const c = await caches.open(DATA_CACHE), r = await c.match(MK_CACHE); if (r) { st.mk = { ...(await r.json()), old: true }; if (st.page === 'market') render(); } } catch (e) {} }
+  if (!force && st.mk && !st.mk.old && Date.now() - st.mk.got < 10 * 60e3) return;
+  if (st.mkLoading) return; st.mkLoading = true; if (st.page === 'market') render();
+  try {
+    const r = await api(force ? { action: 'market', force: '1' } : { action: 'market' }, 60000);
+    if (!r.ok) throw new Error(r.error || '讀取失敗');
+    st.mk = { ...r, got: Date.now() };
+    try { const c = await caches.open(DATA_CACHE); await c.put(MK_CACHE, new Response(JSON.stringify(st.mk))); } catch (e) {}
+    if (force) toast('市場行情已更新');
+  } catch (e) { toast('市場行情：' + e.message + (st.mk ? '（顯示上次資料）' : '')); }
+  st.mkLoading = false; if (st.page === 'market') render();
+}
+function spark(v) {
+  if (!v || v.length < 2) return '<svg class="spk" viewBox="0 0 80 26"></svg>';
+  const lo = Math.min(...v), hi = Math.max(...v), W = 80, H = 26, k = hi > lo ? (H - 4) / (hi - lo) : 0;
+  const pts = v.map((y, i) => (i * W / (v.length - 1)).toFixed(1) + ',' + (H - 2 - (y - lo) * k).toFixed(1)).join(' ');
+  const c = v[v.length - 1] >= v[0] ? '#d23a3a' : '#1b8a4b';
+  return `<svg class="spk" viewBox="0 0 80 26" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+function mkRow(x, sub) {
+  if (!x || x.error) return `<div class="mk"><div class="mn"><b>${esc(x ? x.name : '')}</b><span>${esc(sub || '')}</span></div><div class="mp muted">${x && x.error ? '抓取失敗' : '—'}</div></div>`;
+  const d = x.prev ? x.close - x.prev : null;
+  return `<div class="mk"><div class="mn"><b>${esc(x.name)}</b><span>${esc(sub)}・${twTime(x.time)}</span></div>${x.spark ? spark(x.spark) : '<span class="spk"></span>'}
+    <div class="mp ${cls(x.chg)}">${fmtPx(x.close)}</div><div class="mc ${cls(x.chg)}">${pct(x.chg, 2)}<br>${d == null ? '' : (d >= 0 ? '+' : '') + fmtPx(Math.round(d * 100) / 100)}</div></div>`;
+}
+function market() {
+  const k = st.mk;
+  if (!k) return `<div class="card">${st.mkLoading ? '市場行情載入中…（第一次約 10–20 秒）' : '尚未取得市場行情'}</div><button class="btn full" id="mkRefresh">更新</button>`;
+  const by = {}; (k.rows || []).forEach(x => { by[x.sym] = x; });
+  const tx = kd => { const x = k.txf && k.txf[kd]; return x && !x.error ? { ...x, name: x.name } : { name: kd === 'N' ? '台指期夜盤' : '台指期日盤', error: x ? x.error : '無資料' }; };
+  const N8 = tx('N'), sox = by['^SOX'], tsm = by['TSM'], ix = by['^IXIC'];
+  const lead = (nm, x) => `${nm} <b class="${cls(x && x.chg)}">${x && !x.error ? pct(x.chg, 2) : '—'}</b>`;
+  const sym = s => s.replace(/\.TWO?$/, '').replace('^TWII', '加權指數');
+  const tw = ['^TWII'].map(s => mkRow(by[s], sym(s))).join('') + mkRow(tx('D'), '近月合約') + mkRow(N8, '近月・比日盤')
+    + ['2327.TW', '2492.TW', '3026.TW', '0053.TW'].map(s => mkRow(by[s], sym(s))).join('')
+    + '<div class="mksep">被動元件同業</div>' + ['6173.TWO', '2478.TW', '2375.TW', '3090.TW'].map(s => mkRow(by[s], sym(s))).join('');
+  const intl = ['6981.T', '6976.T', '6762.T', '009150.KS', 'VSH', '^SOX', '^IXIC', 'TSM', '^N225'].map(s => mkRow(by[s], s)).join('');
+  return `<div class="card tight lead"><b>隔夜領先參考</b>　${lead('台指期夜盤', N8)}｜${lead('費半', sox)}｜${lead('NASDAQ', ix)}｜${lead('台積ADR', tsm)}
+    <div class="muted">美股、夜盤在台股收盤後才交易 → 影響的是下一個台股交易日</div></div>
+    <div class="card tight"><div class="ch"><b>台股</b><span class="muted">走勢＝近 20 日收盤</span></div>${tw}</div>
+    <div class="card tight"><div class="ch"><b>國際</b><span class="muted">時間＝台灣時間</span></div>${intl}</div>
+    <div class="foot"><span class="muted">${st.mkLoading ? '更新中…' : '抓取 ' + esc(twTime(k.fetched)) + (k.old ? '（上次資料）' : '')}｜公開行情、盤中不自動更新</span><button class="btn small" id="mkRefresh">更新</button></div>`;
 }
 function statsCard() {
   if (!st.stats) return '<div class="card tight">國際連動統計：尚未取得海外歷史資料</div>';
@@ -176,7 +230,7 @@ function decide() {
     const q = m.quotes[t], dg = m.diag.find(x => x.t === t), lq = st.quotes[t];
     return `<tr><td>${t === '0053' ? '0053' : N[t]}</td><td>${q.close.toFixed(2)}</td><td class="${cls(q.close / q.prev - 1)}">${pct(q.close / q.prev - 1, 2)}</td><td>${dg && dg.pe ? dg.pe.toFixed(1) : '—'}</td><td>${dg && dg.pct != null ? 'P' + Math.round(dg.pct) : '—'}</td><td>${lq ? lq.price : '—'}</td></tr>`;
   }).join('')}</table><div class="foot"><span class="muted">只有公開數據；進場判定送出後揭曉</span><button class="btn small" id="qAll">抓即時</button></div></div>`;
-  const intl = intlCard('國際參考行情');
+  const intl = intlCard('國際參考行情', true);
   if (paused) return mkt + intl + `<div class="card warn"><div class="big">D 組暫停中</div><button class="btn primary" id="unpause">恢復 D 組</button></div>`;
   let body = '';
   if (m.revealed && !st.form) body = revealCard() + `<button class="btn full" id="modify">看過訊號後想改（另記一筆，不影響 D 組成交）</button>`;
@@ -511,6 +565,7 @@ function bindPage() {
   bind('#pause', async () => { if (await confirmBox('<div class="big">暫停 D 組？</div><p>暫停期間不能送出買賣，可隨時恢復。</p>')) { const r = await api({ method: 'POST', body: { action: 'pause', paused: true } }); toast(r.ok ? '已暫停' : r.error); load(false); } });
   bind('#unpause', async () => { const r = await api({ method: 'POST', body: { action: 'pause', paused: false } }); toast(r.ok ? '已恢復' : r.error); load(false); });
   bind('#copyReview', () => copy(reviewSheet()));
+  bind('#mkRefresh', () => loadMarket(true));
   bind('#intlRefresh', async () => { try { const r = await api({ action: 'intl' }); if (!r.ok) throw new Error(r.error); st.data.intl = r.intl; toast('已更新國際行情'); render(); } catch (e) { toast(e.message); } });
   const nrv = st.m.cNeedReview;
   document.querySelectorAll('[data-s1]').forEach(b => b.onclick = async () => {
