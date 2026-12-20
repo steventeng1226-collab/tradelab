@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>TradeLab 投資實驗室</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css?v=1.0.1">
+</head>
+<body>
+<header id="top">
+  <div class="banner">策略未通過驗證・模擬交易</div>
+  <div class="topline"><span id="phase" class="tag"></span><span id="clock"></span><button id="btnReload" class="icon" aria-label="重新整理">↻</button></div>
+</header>
+<main id="main"><div class="card">載入中…</div></main>
+<nav id="tabs">
+  <button data-p="home" class="on"><b>⌂</b>首頁</button>
+  <button data-p="decide"><b>✎</b>我的決定</button>
+  <button data-p="rules"><b>⚖</b>紀律與AI</button>
+  <button data-p="perf"><b>▲</b>績效</button>
+  <button data-p="pdca"><b>↺</b>檢討</button>
+</nav>
+<div id="modal" hidden></div>
+<script src="engine.js?v=1.0.1"></script>
+<script src="model.js?v=1.0.1"></script>
+<script src="app.js?v=1.0.1"></script>
+</body>
+</html>
