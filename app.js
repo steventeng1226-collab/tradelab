@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.0.5 */
+/* TradeLab 前端 v1.0.7 */
 'use strict';
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '1.0.7';
 const $ = s => document.querySelector(s);
 const N = TL.NAMES;
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -76,7 +76,8 @@ function renderStatus() {
 // ---------- 外框 ----------
 function render() {
   const m = st.m; if (!m) return;
-  const ph = $('#phase'); ph.textContent = m.phase + (m.phase === '試跑' ? '（不計入）' : ''); ph.className = 'tag' + (m.phase === '試跑' ? ' trial' : '');
+  const ph = $('#phase'); ph.textContent = m.phase === '試跑' ? '試跑中（不計入）' : '正式實驗';
+  $('#dataPill').textContent = '資料 ' + m.last.slice(5).replace('-', '/'); ph.className = 'tag' + (m.phase === '試跑' ? ' trial' : '');
   $('#clock').textContent = `台 ${m.hm}｜越 ${tw2vn(m.hm)}`;
   renderStatus();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === st.page));
@@ -89,26 +90,43 @@ function go(p) { st.page = p; render(); }
 // ---------- ① 首頁 ----------
 function home() {
   const m = st.m, D = m.acc.find(a => a.k === 'D'), md = d => d.slice(5).replace('-', '/');
-  const todo = [];
-  if (!m.revealed) todo.push(`<div class="card todo tight"><div class="row"><span class="k">今天的決定還沒填<br><span class="muted">成交 ${md(m.X)}｜越南 08:00 前送出＝當天開盤</span></span><button class="btn primary" data-go="decide">去填寫</button></div></div>`);
-  if (m.revealed && m.cNeedReview && !m.cNeedReview.done) todo.push(`<div class="card todo tight"><div class="row"><span class="k">C 組審查待完成<br><span class="muted">期限 ${md(m.X)} 越南 07:30</span></span><button class="btn primary" data-go="rules">去審查</button></div></div>`);
-  for (const e of epsDue()) todo.push(`<div class="card todo tight"><div class="row"><span class="k">${e}</span><button class="btn" data-go="pdca">輸入</button></div></div>`);
+  const add = (d, mo) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1 + mo, +d.slice(8, 10))).toISOString().slice(0, 10);
+  const prevDay = d => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) - 864e5).toISOString().slice(0, 10);
+  const ms = [['試跑', `${md(m.cfg.trialStart || m.runStart)}–${md(prevDay(m.start))}`, m.cfg.trialStart || m.runStart], ['正式起跑', m.start.replace(/-/g, '/'), m.start],
+    ['首次檢討', add(m.start, 3).replace(/-/g, '/'), add(m.start, 3)], ['半年檢討', add(m.start, 6).replace(/-/g, '/'), add(m.start, 6)]];
+  const cur = ms.reduce((k, x, i) => m.today >= x[2] ? i : k, 0);
+  const timeline = `<div class="card hero"><div class="tl">${ms.map((x, i) => `<div class="tl-i ${i < cur ? 'done' : i === cur ? 'cur' : ''}"><i></i><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
+  const p = m.pdca, dayN = m.started ? m.tdays.length : 0;
+  const tiles = [['交易日', dayN + ' 天'], ['AI 審查', m.reviews.length + ' 次'], ['實際交易', (D.trades || []).length + ' 筆'], ['看 AI 後改變', (p ? p.acts.modified : 0) + ' 次']];
+  const disc = `<div class="card"><div class="ch"><b>◎ 紀律實驗進度</b><span class="muted">${m.phase === '試跑' ? '試跑' : '正式'}第 ${dayN} 天</span></div>
+    <div class="tiles">${tiles.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+    ${p ? `<div class="muted">主動不交易 ${p.acts.none}｜追價 ${p.chase}｜超過風控 ${p.heavy}｜未填 ${p.acts.missed}</div>` : ''}</div>`;
+  const badge = { A: '#7b3fd6', Ap: '#9b6be0', B: '#1f5fbf', C: '#1b8a4b', D: '#e8780c', S: '#8a8f98' };
+  const accts = `<div class="card"><div class="ch"><b>▤ 帳戶總覽</b><span class="muted">本金 ${money(m.capital / 10000)} 萬</span></div>
+    ${m.acc.map(a => `<div class="acc"><span class="bd" style="background:${badge[a.k]}">${a.k === 'Ap' ? "A'" : a.k === 'S' ? 'D' : a.k}</span><span class="nm">${a.k === 'S' ? 'D 影子線（即時）' : a.name.split('　')[1]}</span><span class="nv">${money(a.nav)}</span><span class="rt ${cls(a.ret)}">${pct(a.ret)}</span></div>`).join('')}
+    ${m.revealed ? '' : '<div class="muted">B、C 今天的訊號在你送出後才揭曉</div>'}</div>`;
+  const nr = m.cNeedReview, tasks = [
+    [m.revealed, '完成個人決定（D 組）', m.revealed ? '' : `<button class="btn small primary" data-go="decide">去填寫</button>`],
+    [m.dataReady, `市場資料已更新（台股 ${md(m.last)}）`, ''],
+    [!nr || !!(nr && nr.done && (nr.done.s2At || !nr.done.envAt)), nr ? `完成 AI 審查（C 組，期限 ${md(m.X)} 越 07:30）` : '今天沒有交易訊號，C 組不需審查', nr && !(nr.done) && m.revealed ? `<button class="btn small primary" data-go="rules">去審查</button>` : '']];
+  for (const e of epsDue()) tasks.push([false, e, `<button class="btn small" data-go="pdca">輸入</button>`]);
+  const task = `<div class="card"><div class="ch"><b>▦ 今日任務</b><span class="muted">成交日 ${md(m.X)}</span></div>
+    ${tasks.map(([ok, t, b]) => `<div class="task ${ok ? 'ok' : ''}"><i>${ok ? '✔' : ''}</i><span>${t}</span>${b}</div>`).join('')}</div>`;
   const warns = [];
   m.acc.forEach(a => { if (a.dd <= -0.10) warns.push(`${a.name.split('　')[0]} 回撤 ${pct(a.dd)}`); });
   if (m.missStreak >= 3) warns.push(`D 組連續 ${m.missStreak} 天未填`);
   if (String(m.cfg.dPaused) === 'true') warns.push('D 組暫停中');
   if (st.data.offline) warns.push('顯示上次資料，正在更新');
-  const p = D.pos, q = p ? m.quotes[p.t] : null;
-  const hold = p ? `${N[p.t]} ${(p.sh / 1000).toFixed(2).replace(/\.00$/, '')} 張｜成本 ${(p.cost / p.sh).toFixed(1)}｜<span class="${cls((p.sh * q.close + p.inc) / p.cost - 1)}">${pct((p.sh * q.close + p.inc) / p.cost - 1)}</span>｜占 ${(p.sh * q.close / D.nav * 100).toFixed(0)}%` : '沒有個股（只有 0053 與現金）';
-  return `
-  <div class="card tight infoline"><span>資料 <b>${md(m.last)}</b></span><span>成交 <b>${md(m.X)}</b></span><span>${m.phase === '試跑' ? '起跑' : '起跑日'} <b>${md(m.start)}</b></span></div>
-  ${todo.join('') || '<div class="card tight">今天的事都完成了。</div>'}
-  ${warns.length ? `<div class="card warn tight"><b>⚠ ${warns.map(esc).join('｜')}</b></div>` : ''}
-  <div class="card tight"><table class="acct"><tr><th>帳戶（本金 ${money(m.capital / 10000)} 萬）</th><th>淨值</th><th>報酬</th></tr>
-  ${m.acc.map(a => `<tr><td>${a.k === 'S' ? 'D 影子線' : a.name.replace('　', ' ')}</td><td>${money(a.nav)}</td><td class="${cls(a.ret)}">${pct(a.ret)}</td></tr>`).join('')}</table>
-  ${m.revealed ? '' : '<div class="muted">B、C 今天的訊號在你送出後才揭曉</div>'}</div>
-  <div class="card tight"><b>我的持股</b>｜${hold}</div>
-  <div class="muted foot">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '—')} <button class="btn small" id="homeSet">設定</button></div>`;
+  const ps = D.pos, q = ps ? m.quotes[ps.t] : null;
+  const hold = ps ? `${N[ps.t]} ${(ps.sh / 1000).toFixed(2).replace(/\.00$/, '')} 張｜成本 ${(ps.cost / ps.sh).toFixed(1)}｜<span class="${cls((ps.sh * q.close + ps.inc) / ps.cost - 1)}">${pct((ps.sh * q.close + ps.inc) / ps.cost - 1)}</span>｜占 ${(ps.sh * q.close / D.nav * 100).toFixed(0)}%` : (!m.started ? '全現金，等待起跑' : '沒有個股（只有 0053 與現金）');
+  return timeline + (warns.length ? `<div class="card warn"><b>⚠ ${warns.map(esc).join('｜')}</b></div>` : '') + disc + accts + task +
+    `<div class="card"><b>我的持股</b>｜${hold}</div><div class="muted foot">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '—')}</div>`;
+}
+function discipline(m) {
+  const add = (d, mo) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1 + mo, +d.slice(8, 10))); return x.toISOString().slice(5, 10).replace('-', '/'); };
+  const p = m.pdca, cells = p ? [['交易日', m.tdays.length], ['主動不交易', p.acts.none], ['追價', p.chase], ['看AI後改', p.acts.modified], ['超過風控', p.heavy], ['AI審查', m.reviews.length]] : null;
+  return `<div class="card tight"><div class="foot"><b>紀律實驗進度</b><span class="muted">3 個月檢討 ${add(m.start, 3)}｜半年 ${add(m.start, 6)}</span></div>
+    ${cells ? `<div class="grid2">${cells.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>` : '<div class="muted">起跑後開始累計：交易日、主動不交易、追價、看 AI 後改變、超過風控、AI 審查次數</div>'}</div>`;
 }
 function holdCard(a, m) {
   if (!a.pos) return '<div class="card">目前沒有個股，只有 0053 與現金。</div>';
@@ -135,11 +153,11 @@ function intlCard(title) {
   if (!L.length) return '';
   const f = L.map(x => x.fetched).sort().pop() || '';
   const rows = tr => TLS.INTL_TIERS.filter(it => it.tier === tr).map(it => { const x = by[it.sym]; return x ? `<tr><td>${esc(it.name)}</td><td>${x.date ? x.date.slice(5) : '—'}</td><td>${x.close != null ? (+x.close).toLocaleString('zh-TW', { maximumFractionDigits: 2 }) : '失敗'}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td></tr>` : ''; }).join('');
-  const tbl = tr => `<table class="cmp"><tr><th>${TLS.TIER_NAME[tr]}</th><th>日期</th><th>收盤</th><th>漲跌</th></tr>${rows(tr)}</table>`;
+  const tbl = tr => `<table class="cmp"><tr><th>${['', '核心連動指標', '亞洲同業', '其他國際市場'][tr]}</th><th>日期</th><th>收盤</th><th>漲跌</th></tr>${rows(tr)}</table>`;
   return `<div class="card tight"><b>${title}</b>${tbl(1)}
-    <details><summary>第二層 日韓同業（看盤中、待驗證）</summary>${tbl(2)}</details>
-    <details><summary>第三層 與費半重複</summary>${tbl(3)}</details>
-    <div class="foot"><span class="muted">只有數據、不含 AI 意見｜抓取 ${esc(f.slice(5, 16).replace('T', ' '))}</span><button class="btn small" id="intlRefresh">重抓</button></div></div>`;
+    <details><summary>亞洲同業（盤中觀察，待驗證）</summary>${tbl(2)}</details>
+    <details><summary>其他國際市場（與費半高度相關）</summary>${tbl(3)}</details>
+    <div class="foot"><span class="muted">只有數據、不含 AI 意見｜抓取 ${esc(f.slice(5, 16).replace('T', ' '))}（台灣）</span><button class="btn small" id="intlRefresh">重抓</button></div></div>`;
 }
 function intlText() {
   const L = (st.data.intl || []).filter(x => x.sym), by = {}; L.forEach(x => { by[x.sym] = x; });
@@ -156,7 +174,7 @@ function decide() {
   const m = st.m, D = m.acc.find(a => a.k === 'D'), paused = String(m.cfg.dPaused) === 'true';
   const mkt = `<div class="card tight"><b>行情</b>（收盤 ${m.last.slice(5)}）<table class="cmp"><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>本益比</th><th>分位</th><th>即時</th></tr>${TL.TICKERS.map(t => {
     const q = m.quotes[t], dg = m.diag.find(x => x.t === t), lq = st.quotes[t];
-    return `<tr><td>${t === '0053' ? '0053' : N[t]}</td><td>${q.close.toFixed(2)}</td><td class="${cls(q.close / q.prev - 1)}">${pct(q.close / q.prev - 1, 1)}</td><td>${dg && dg.pe ? dg.pe.toFixed(1) : '—'}</td><td>${dg && dg.pct != null ? 'P' + Math.round(dg.pct) : '—'}</td><td>${lq ? lq.price : '—'}</td></tr>`;
+    return `<tr><td>${t === '0053' ? '0053' : N[t]}</td><td>${q.close.toFixed(2)}</td><td class="${cls(q.close / q.prev - 1)}">${pct(q.close / q.prev - 1, 2)}</td><td>${dg && dg.pe ? dg.pe.toFixed(1) : '—'}</td><td>${dg && dg.pct != null ? 'P' + Math.round(dg.pct) : '—'}</td><td>${lq ? lq.price : '—'}</td></tr>`;
   }).join('')}</table><div class="foot"><span class="muted">只有公開數據；進場判定送出後揭曉</span><button class="btn small" id="qAll">抓即時</button></div></div>`;
   const intl = intlCard('國際參考行情');
   if (paused) return mkt + intl + `<div class="card warn"><div class="big">D 組暫停中</div><button class="btn primary" id="unpause">恢復 D 組</button></div>`;
@@ -176,15 +194,14 @@ function formHtml(D) {
     const price = +f.impPrice || m.quotes[f.t].close, v = f.lots * 1000 * price;
     est = `<div class="muted">約 ${money(v)} 元，占 D 組淨值 ${(v / D.nav * 100).toFixed(1)}%</div>`;
   }
-  return `<h2>${f.modify ? '修改（看過訊號後）' : '今天的決定'}</h2>
-  <div class="card">${f.modify ? '<div class="ng">這筆會記為「看過訊號後改變」，不會進 D 組成交。</div>' : ''}
+  return `<div class="card"><div class="ch"><b>✎ ${f.modify ? '修改（看過訊號後）' : 'D 組：我的決定'}</b></div>${f.modify ? '<div class="ng">這筆會記為「看過訊號後改變」，不會進 D 組成交。</div>' : ''}
   <div class="muted">預定成交日：<b>${fill}</b> 開盤（以後端判定為準）</div>
-  <label>動作</label><div>${acts.map(a => `<button class="btn ${f.act === a ? 'sel' : ''}" data-act="${a}">${label(a)}</button>`).join('')}</div>
+  <div class="acts">${acts.map(a => `<button class="act act-${a} ${f.act === a ? 'sel' : ''}" data-act="${a}"><b>${{ buy: '↑', sell: '↓', sellall: '⇊', hold: '■', none: 'Ⅱ' }[a]}</b>${label(a)}</button>`).join('')}</div>
   ${needT ? `<label>股票</label><div>${(D.pos ? [D.pos.t] : TL.STOCKS).map(t => `<button class="btn ${f.t === t ? 'sel' : ''}" data-t="${t}">${N[t]}</button>`).join('')}</div>` : ''}
   ${needLots ? `<label>張數</label><div class="stepper"><button data-step="-1">−</button><input id="lots" type="number" inputmode="numeric" min="1" value="${f.lots}"><button data-step="1">＋</button></div>${est}` : ''}
   ${needT ? `<label>衝動當下報價</label><div class="stepper"><input id="imp" type="number" inputmode="decimal" step="0.05" value="${f.impPrice}"><button id="qOne" style="width:auto;padding:0 10px;font-size:17px">抓報價</button></div>
   <div class="muted">${f.impAuto ? `自動抓取 ${f.impAuto}（${f.impTime.slice(11, 16)}，可能延遲數分鐘）` : '未抓取；可手動輸入看到的價格'}</div>` : ''}
-  ${f.act ? `<label>心理原因（可複選）</label><div class="chips">${TLM.REASONS.map(r => `<button class="chip ${f.reasons.includes(r) ? 'sel' : ''}" data-r="${r}">${r}</button>`).join('')}</div>
+  ${f.act ? `<label>${f.act === 'buy' ? '為什麼想買' : ['sell', 'sellall'].includes(f.act) ? '為什麼想賣' : '為什麼不動'}（可複選）</label><div class="chips">${(TLM.REASONS_BY[f.act] || TLM.REASONS).map(r => `<button class="chip ${f.reasons.includes(r) ? 'sel' : ''}" data-r="${r}">${r}</button>`).join('')}</div>
   <label>信心程度</label><div>${['低', '中', '高'].map(c => `<button class="btn ${f.conf === c ? 'sel' : ''}" data-conf="${c}">${c}信心</button>`).join('')}</div>
   <label>備註（選填）</label><input id="note" value="${esc(f.note)}">
   <button class="btn primary full" id="submit" style="margin-top:14px">送出</button>` : ''}
@@ -194,12 +211,19 @@ function revealCard() {
   const m = st.m, d = m.dForX[0], mod = m.dForX.slice(1);
   if (!m.dataReady) return `<div class="card">已送出：${actText(d)}<br>收盤資料更新後（約台灣 14:40）才揭曉 B、C 組判斷。</div>`;
   if (!m.bSignal) return `<div class="card">已送出：${actText(d)}<br>B、C 組在起跑前一個交易日收盤後才產生第一筆訊號。</div>`;
-  const b = m.bSignal, c = m.cSignal, same = sameAs(d, b);
-  return `<div class="card reveal"><h3>成交日 ${m.X} 的三組決定</h3>
-  <div class="row"><span class="k">D　你</span><span class="v">${actText(d)}</span></div>
-  <div class="row"><span class="k">B　固定紀律</span><span class="v">${b.text}</span></div>
-  <div class="row"><span class="k">C　紀律＋AI</span><span class="v">${c.text}${c.act === 'buy' ? '（待 AI 審查）' : ''}</span></div>
-  <div class="big ${same ? 'ok' : 'ng'}" style="margin-top:6px">${!same ? '你和 B 組不同' : (b.act === 'buy' && d.lots !== b.lots ? `同方向，張數不同（你 ${d.lots}／B ${b.lots}）` : '你和 B 組相同')}</div>
+  const b = m.bSignal, c = m.cSignal, same = sameAs(d, b), D = m.acc.find(a => a.k === 'D');
+  const row = (who, act, t, lots, basis) => {
+    const q = t ? m.quotes[t] : null, v = q && lots ? lots * 1000 * q.close : 0, w = D.nav ? v / D.nav : 0;
+    return `<tr><td>${who}</td><td>${act}</td><td>${t ? N[t] : '—'}</td><td>${lots || 0}</td><td>${pct(w, 0).replace('+', '')}</td><td class="${cls(-w * 0.1)}">${w ? pct(-w * 0.1, 1) : '0%'}</td><td>${basis}</td></tr>`;
+  };
+  const dLots = d.act === 'buy' ? d.lots : 0, bLots = b.act === 'buy' ? b.lots : 0, cLots = c.act === 'buy' ? c.lots : 0;
+  return `<div class="card tight reveal"><b>成交日 ${m.X.slice(5)} 的三組決定</b>
+  <table class="cmp nw"><tr><th></th><th>決定</th><th>標的</th><th>張</th><th>部位</th><th>跌10%</th><th>依據</th></tr>
+  ${row('B', b.act === 'buy' ? '買進' : b.act === 'sell' ? '賣出' : '等待', b.t, bLots, '固定規則')}
+  ${row('C', c.act === 'buy' ? '買進（待審）' : c.act === 'sell' ? '賣出' : '等待', c.t, cLots, '規則＋AI')}
+  ${row('D 你', actName[d.act], d.t, dLots, '個人判斷')}</table>
+  <div class="${same ? 'ok' : 'ng'}" style="margin-top:4px;font-weight:800">${!same ? '你和 B 組不同' : (b.act === 'buy' && d.lots !== b.lots ? `同方向，張數不同（你 ${d.lots}／B ${b.lots}）` : '你和 B 組相同')}</div>
+  <div class="muted">部位與跌 10% 影響以 D 組淨值估算；C 組待 AI 審查</div>
   ${mod.length ? `<div class="muted">看過後修改 ${mod.length} 筆：${mod.map(actText).join('；')}</div>` : ''}</div>`;
 }
 const actText = d => !d ? '—' : actName[d.act] + (d.t ? ' ' + N[d.t] : '') + (d.lots && ['buy', 'sell'].includes(d.act) ? ' ' + d.lots + ' 張' : '');
@@ -355,6 +379,7 @@ function perf() {
     ${lineChart(series, dd ? v => (v * 100).toFixed(0) + '%' : v => (v * 100 - 100).toFixed(0) + '%')}
     <div class="legend">${acc.map(a => `<span><i style="background:${COLORS[a.k]}"></i>${a.k === 'S' ? '影子' : a.name.split('　')[0]}</span>`).join('')}</div></div>`;
   h += `<div class="card tight"><table class="cmp"><tr><th>帳戶</th><th>淨值</th><th>報酬</th><th>最大回撤</th><th>成本</th></tr>${acc.map(a => `<tr><td>${a.k === 'S' ? '影子' : a.name.split('　')[0]}</td><td>${money(a.nav)}</td><td class="${cls(a.ret)}">${pct(a.ret)}</td><td>${pct(a.mdd)}</td><td>${money(a.log ? a.log.costs : 0)}</td></tr>`).join('')}</table></div>`;
+  h += `<div class="card tight"><b>風險與交易</b><table class="cmp"><tr><th>帳戶</th><th>完整交易</th><th>平均投入個股</th><th>最大單筆虧損</th><th>平均持有</th></tr>${acc.filter(a => ['B', 'C', 'D', 'S'].includes(a.k)).map(a => `<tr><td>${a.k === 'S' ? '影子' : a.k}</td><td>${a.risk.n}</td><td>${pct(a.risk.avgW, 0).replace('+', '')}</td><td class="${cls(a.risk.worst)}">${a.risk.worst == null ? '—' : money(a.risk.worst)}</td><td>${a.risk.avgDays == null ? '—' : Math.round(a.risk.avgDays) + ' 天'}</td></tr>`).join('')}</table></div>`;
   h += `<div class="card tight"><b>比較（金額｜報酬差）</b><table class="cmp">${cmp.map(([x, y, t]) => { const d = g(x).nav - g(y).nav; return `<tr><td>${t}</td><td class="${cls(d)}">${d >= 0 ? '+' : ''}${money(d)}</td><td class="${cls(d)}">${pct(g(x).ret - g(y).ret)}</td></tr>`; }).join('')}</table></div>`;
   const sel = g(st.perfAcc);
   h += `<details class="card tight" ${st.tradesOpen ? 'open' : ''} id="tradesBox"><summary>交易明細</summary><div>${['B', 'C', 'D', 'S'].map(k => `<button class="btn small ${st.perfAcc === k ? 'sel' : ''}" data-acc="${k}">${k === 'S' ? '影子' : k}</button>`).join('')}</div>
@@ -467,7 +492,7 @@ function showSettings(err) {
 function bindPage() {
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   const f = st.form, on = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => { fn(b); render(); });
-  on('[data-act]', b => { f.act = b.dataset.act; if (f.act === 'buy' && !f.t && st.m.acc.find(a => a.k === 'D').pos) f.t = st.m.acc.find(a => a.k === 'D').pos.t; });
+  on('[data-act]', b => { if (f.act !== b.dataset.act) f.reasons = []; f.act = b.dataset.act; if (f.act === 'buy' && !f.t && st.m.acc.find(a => a.k === 'D').pos) f.t = st.m.acc.find(a => a.k === 'D').pos.t; });
   document.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => { f.t = b.dataset.t; render(); try { const q = await fetchQuote(f.t); f.impAuto = q.price; f.impPrice = q.price; f.impTime = q.time; } catch (e) { toast('抓報價失敗，可手動輸入'); } render(); });
   on('[data-r]', b => { const r = b.dataset.r; f.reasons = f.reasons.includes(r) ? f.reasons.filter(x => x !== r) : f.reasons.concat(r); });
   on('[data-conf]', b => { f.conf = b.dataset.conf; });
@@ -523,6 +548,7 @@ let toastT; function toast(msg) { let el = $('#toast'); if (!el) { el = document
 
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => go(b.dataset.p));
 $('#btnReload').onclick = () => load(true);
+$('#btnSet').onclick = () => showSettings();
 setInterval(() => { if (st.m) { const t = TLM.nowTW().slice(11, 16); $('#clock').textContent = `台 ${t}｜越 ${tw2vn(t)}`; } }, 30000);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

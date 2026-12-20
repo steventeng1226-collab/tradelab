@@ -1,4 +1,4 @@
-/* TradeLab v1.0.5：高對比、大字 */
+/* TradeLab v1.0.7：高對比、大字 */
 :root { --bg: #ffffff; --fg: #000000; --line: #000000; --card: #f4f4f4; --red: #c00000; --green: #006b2d; --blue: #0040b0; --amber: #8a5a00; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.5 "Noto Sans TC", "Microsoft JhengHei", sans-serif; -webkit-text-size-adjust: 100%; }
@@ -70,7 +70,7 @@ table.acct td, table.acct th { padding: 4px 6px; }
 .btn { white-space: nowrap; }
 #clock { white-space: nowrap; }
 
-/* ===== v1.0.5 緊湊排版：字小一級、留白減少，仍維持黑字高對比 ===== */
+/* ===== v1.0.7 緊湊排版：字小一級、留白減少，仍維持黑字高對比 ===== */
 html, body { font-size: 15.5px; line-height: 1.4; }
 .banner { font-size: 13px; padding: 3px; letter-spacing: 0; }
 .topline { font-size: 14px; padding: 4px 10px; gap: 8px; }
@@ -111,3 +111,80 @@ pre { font-size: 12.5px; }
 .legend { font-size: 13px; }
 #modal .box { padding: 12px; }
 table.nw { font-size: 13px; } table.nw td, table.nw th { white-space: nowrap; padding: 3px 4px; }
+
+/* ===== v1.0.7：細淺分隔線、減少黑框（文字仍為黑色高對比）；底部安全間距 ===== */
+.card { border: 1px solid #9a9a9a; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.card.todo { border-color: #c9a400; }
+.card.warn { border-color: var(--red); }
+.card.reveal { border-color: var(--blue); }
+th, td { border: 0; border-bottom: 1px solid #d0d0d0; }
+th { background: #2b2b2b; color: #fff; }
+table.acct th, table.cmp th { background: #ececec; color: #000; border-bottom: 2px solid #555; }
+.row { border-bottom: 1px solid #d6d6d6; }
+.btn { border-color: #555; }
+main { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+
+/* ===== v1.0.7 新外觀（參考設計稿）：深藍漸層頂部、白色圓角卡片、淺灰底；台股紅漲綠跌、買進紅／賣出綠 ===== */
+:root { --navy: #142b4f; --navy2: #22457a; --bg: #eef1f6; --line: #e1e5ec; }
+html, body { background: var(--bg); }
+header { background: linear-gradient(135deg, #0e2140 0%, #1d3f72 70%, #3a5f94 100%); }
+.hrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px 2px; color: #fff; }
+.hrow .logo { font-size: 20px; }
+.hrow .title { flex: 1; font-size: 17px; font-weight: 800; }
+.hrow .ver { font-size: 13px; color: #cfe0ff; font-weight: 700; }
+.icon { border: 1.5px solid rgba(255,255,255,.7); border-radius: 9px; background: rgba(255,255,255,.08); }
+.banner { background: none; color: #ffd8d8; font-size: 12.5px; text-align: left; padding: 0 12px 4px; font-weight: 700; }
+.topline { padding: 2px 10px 8px; font-size: 13.5px; color: #fff; }
+.tag { background: #fff; color: #142b4f; border-radius: 999px; padding: 1px 10px; }
+.tag.trial { background: #ffd54a; color: #000; }
+.pill { border: 1px solid rgba(255,255,255,.7); border-radius: 999px; padding: 1px 9px; font-size: 13px; white-space: nowrap; }
+main { padding: 8px 8px calc(86px + env(safe-area-inset-bottom)); }
+.card { background: #fff; border: 0; border-radius: 14px; box-shadow: 0 1px 4px rgba(20,43,79,.12); padding: 10px 12px; margin: 8px 0; }
+.card.tight { padding: 8px 11px; }
+.card.todo { background: #fff8dc; }
+.card.warn { background: #fff0f0; border: 1px solid #e3a3a3; }
+.card.reveal { background: #f2f6ff; border: 1px solid #9db6e8; }
+.ch { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.ch b { font-size: 15.5px; color: var(--navy); }
+/* 時間軸 */
+.card.hero { background: linear-gradient(180deg, #1d3f72, #2b5791); color: #fff; padding: 12px 8px 10px; }
+.tl { display: flex; position: relative; }
+.tl::before { content: ''; position: absolute; left: 12%; right: 12%; top: 7px; height: 2px; background: rgba(255,255,255,.45); }
+.tl-i { flex: 1; text-align: center; position: relative; font-size: 12px; color: #d8e4f7; }
+.tl-i i { display: block; width: 14px; height: 14px; margin: 0 auto 4px; border-radius: 50%; background: #9fb3d3; border: 2px solid #fff; }
+.tl-i b { display: block; font-size: 13.5px; color: #fff; }
+.tl-i.done i { background: #fff; } .tl-i.cur i { background: #ffd54a; box-shadow: 0 0 0 3px rgba(255,213,74,.35); }
+.tl-i.cur b { color: #ffd54a; }
+/* 紀律磚 */
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 4px; }
+.tiles div { background: #f4f6fa; border-radius: 10px; text-align: center; padding: 6px 2px; }
+.tiles span { display: block; font-size: 12.5px; color: #333; } .tiles b { font-size: 17px; }
+/* 帳戶列 */
+.acc { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+.acc:last-of-type { border-bottom: 0; }
+.acc .bd { width: 26px; height: 26px; border-radius: 7px; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 13px; flex: none; }
+.acc .nm { flex: 1; } .acc .nv { font-weight: 700; } .acc .rt { width: 62px; text-align: right; font-weight: 800; }
+/* 今日任務 */
+.task { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+.task:last-child { border-bottom: 0; }
+.task i { width: 18px; height: 18px; border: 2px solid #5b6b85; border-radius: 4px; font-style: normal; font-size: 13px; display: flex; align-items: center; justify-content: center; flex: none; }
+.task.ok i { background: #1b8a4b; border-color: #1b8a4b; color: #fff; } .task.ok span { color: #555; }
+.task span { flex: 1; }
+/* 表格 */
+table.acct th, table.cmp th, th { background: var(--navy); color: #fff; border-bottom: 0; }
+th, td { border-bottom: 1px solid var(--line); }
+/* 按鈕 */
+.btn { border: 1.5px solid #b9c3d3; background: #fff; }
+.btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+.btn.sel { background: var(--navy2); border-color: var(--navy2); color: #fff; }
+.acts { display: flex; gap: 8px; margin: 6px 0; }
+.act { flex: 1; border: 1.5px solid #b9c3d3; background: #fff; border-radius: 12px; padding: 8px 4px; font-weight: 800; font-size: 14.5px; min-height: 58px; }
+.act b { display: block; font-size: 20px; line-height: 1.1; }
+.act-buy { border-color: #d23a3a; color: #c00000; } .act-buy.sel { background: #d23a3a; color: #fff; }
+.act-sell, .act-sellall { border-color: #1b8a4b; color: #006b2d; } .act-sell.sel, .act-sellall.sel { background: #1b8a4b; color: #fff; }
+.act-none, .act-hold { color: #142b4f; } .act-none.sel, .act-hold.sel { background: #142b4f; color: #fff; }
+nav#tabs { background: #fff; box-shadow: 0 -1px 4px rgba(20,43,79,.15); }
+nav#tabs button { color: #444; } nav#tabs button.on { color: #e8780c; background: #fff7ec; border-top: 3px solid #e8780c; }
+details.card summary, details summary { color: var(--navy); }
+.acc { padding: 4px 0; } .task { padding: 4px 0; } .card.hero { padding: 9px 6px 7px; } .tiles div { padding: 4px 2px; } .tiles b { font-size: 16px; }
+.stepper #qOne { width: auto; min-width: 72px; font-size: 14px; white-space: nowrap; padding: 0 8px; }

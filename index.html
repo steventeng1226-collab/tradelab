@@ -7,12 +7,13 @@
 <title>TradeLab 投資實驗室</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1.0.5">
+<link rel="stylesheet" href="style.css?v=1.0.7">
 </head>
 <body>
 <header id="top">
-  <div class="banner">策略未通過驗證・模擬交易</div>
-  <div class="topline"><span id="phase" class="tag"></span><span id="clock"></span><span id="ver" class="ver"></span><button id="btnReload" class="icon" aria-label="重新整理">↻</button></div>
+  <div class="hrow"><span class="logo">⚗</span><span class="title">TradeLab 投資實驗室 <span id="ver" class="ver"></span></span><button id="btnReload" class="icon" aria-label="重新整理">↻</button><button id="btnSet" class="icon" aria-label="設定">⚙</button></div>
+  <div class="banner">策略未通過驗證・模擬交易（不連接券商）</div>
+  <div class="topline"><span id="phase" class="tag"></span><span id="clock"></span><span id="dataPill" class="pill"></span></div>
 </header>
 <main id="main"><div class="card">載入中…</div></main>
 <nav id="tabs">
@@ -24,8 +25,8 @@
 </nav>
 <div id="modal" hidden></div>
 <script src="engine.js?v=1.0.3"></script>
-<script src="model.js?v=1.0.3"></script>
+<script src="model.js?v=1.0.6"></script>
 <script src="stats.js?v=1.0.3"></script>
-<script src="app.js?v=1.0.5"></script>
+<script src="app.js?v=1.0.7"></script>
 </body>
 </html>
