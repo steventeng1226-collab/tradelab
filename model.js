@@ -1,10 +1,15 @@
-/* TradeLab 模型 v1.0.3：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.0.6：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
 const { Market, simulate, diagnose, segStats, ddiff, addDays, STOCKS, NAMES, LOT } = TL;
 
-const REASONS = ['害怕錯過（FOMO）', '開盤追價', '恐慌賣出', '過早獲利了結', '不願停損', '想攤平', '新聞或情緒影響', '基本面判斷', '其他'];
+const REASONS_BY = {   // v1.0.6：依動作分開的快速選項（可複選）
+  buy: ['估值便宜', '基本面改善', '技術面止跌', '國際股市大漲', '害怕錯過（FOMO）', '開盤追價', '想攤平', '財經節目影響', '直覺判斷', '其他'],
+  sell: ['達到目標價', '基本面惡化', '跌破支撐', '國際股市重挫', '恐慌賣出', '過早獲利了結', '缺乏持有信心', '財經節目影響', '直覺判斷', '其他'],
+  hold: ['等待訊號', '估值偏高', '看不清方向', '不願停損', '照計畫持有', '其他'] };
+REASONS_BY.sellall = REASONS_BY.sell; REASONS_BY.none = REASONS_BY.hold;
+const REASONS = [...new Set([].concat(REASONS_BY.buy, REASONS_BY.sell, REASONS_BY.hold))];
 const ACCOUNTS = [
   { k: 'A', name: 'A　全部 0053' }, { k: 'Ap', name: "A'　50% 0053" }, { k: 'B', name: 'B　固定紀律' },
   { k: 'C', name: 'C　紀律＋AI' }, { k: 'D', name: 'D　我的決定' }, { k: 'S', name: 'D 即時追價影子線' }];
@@ -57,7 +62,9 @@ function build(data, now) {
     const r = R[a.k]; if (!r || !r.nav.length) return { ...a, nav: capital, ret: 0, dd: 0, mdd: 0, trades: [], fills: [], series: [], log: { costs: 0 } };
     const st = segStats(r.nav, runStart, last) || { ret: 0, dd: 0, mdd: 0 };
     const navL = r.nav[r.nav.length - 1][1];
-    return { ...a, nav: navL, ret: navL / capital - 1, dd: st.dd, mdd: st.mdd, pos: r.pos, trades: r.trades, fills: r.fills, log: r.log, series: r.nav };
+    const stkW = r.nav.map(p => p[2]), risk = { n: r.trades.length, avgW: stkW.reduce((x, y) => x + y, 0) / stkW.length,
+      worst: r.trades.length ? Math.min(...r.trades.map(t => t.pnl)) : null, avgDays: r.trades.length ? r.trades.reduce((x, t) => x + t.days, 0) / r.trades.length : null };
+    return { ...a, risk, nav: navL, ret: navL / capital - 1, dd: st.dd, mdd: st.mdd, pos: r.pos, trades: r.trades, fills: r.fills, log: r.log, series: r.nav };
   });
 
   // 下一個成交日與訊號揭曉
@@ -87,7 +94,7 @@ function build(data, now) {
   const quotes = {}; for (const t of TL.TICKERS) { const S = M.s[t], tr = S.trading, n = tr.length; quotes[t] = { close: S.native_c[tr[n - 1]], prev: S.native_c[tr[n - 2]], day: tr[n - 1] }; }
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
-    acc, R, decs, reviews, missed, missStreak, diag, quotes, started, armed, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {
@@ -121,6 +128,6 @@ function build(data, now) {
   }
 }
 
-const api = { build, nowTW, nowVN, REASONS, ACCOUNTS };
+const api = { build, nowTW, nowVN, REASONS, REASONS_BY, ACCOUNTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLM = api;
 })(this);
