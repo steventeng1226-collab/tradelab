@@ -199,3 +199,8 @@ nav#tabs button { font-size: 12px; }
 .mk .mp { width: 76px; text-align: right; font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
 .mk .mc { width: 62px; text-align: right; font-size: 12px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .mksep { font-size: 12px; color: #8a5a00; font-weight: 800; padding: 6px 0 2px; border-bottom: 2px solid #e8a33a; }
+
+/* v1.0.9 停損提醒、各組說明 */
+.task.bad i { background: #d23a3a; border-color: #d23a3a; color: #fff; font-weight: 800; } .task.bad span { color: #b00000; font-weight: 700; }
+details.help { margin-top: 12px; } details.help table td { font-size: 13px; vertical-align: top; } details.help .muted { margin-top: 6px; }
+details.help table td, details.help table th { text-align: left; } details.help table td:first-child { white-space: nowrap; width: 34px; } details.help table td:last-child { width: 68px; }
