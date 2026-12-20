@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.0.8 */
+/* TradeLab 前端 v1.0.9 */
 'use strict';
-const APP_VERSION = '1.0.8';
+const APP_VERSION = '1.0.9';
 const $ = s => document.querySelector(s);
 const N = TL.NAMES;
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -12,6 +12,16 @@ const pct = (v, d = 1) => v == null || isNaN(v) ? '—' : (v >= 0 ? '+' : '') + 
 const cls = v => v == null || Math.abs(v) < 0.00005 ? '' : v > 0 ? 'pos' : 'neg';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tw2vn = hm => { const [h, m] = hm.split(':').map(Number); return String((h + 23) % 24).padStart(2, '0') + ':' + String(m).padStart(2, '0'); };
+// D 組參考價（只顯示，不會自動下單）：停損＝虧損 10%（同 B 組規則）；目標＝本益比回到 P75（同 B 組賣出點）
+function refPx(t, cost, sh, inc) {
+  const dg = st.m.diag.find(x => x.t === t);
+  return { stop: sh ? (cost * 0.9 - (inc || 0)) / sh : null, target: dg && dg.eps > 0 && dg.p75 ? dg.eps * dg.p75 : null };
+}
+// D 組可用現金：最近一天淨值扣掉個股與 0053 的比重；起跑前＝本金一半（起跑日先買 50% 0053）
+function dCash(D) {
+  const L = D.series && D.series.length ? D.series[D.series.length - 1] : null;
+  return L ? Math.max(0, D.nav * (1 - (L[2] || 0) - (L[3] || 0))) : st.m.capital * 0.5;
+}
 const actName = { buy: '買進', sell: '賣出部分', sellall: '全部賣出', hold: '繼續持有', none: '主動不交易' };
 
 // ---------- 資料 ----------
@@ -110,15 +120,18 @@ function home() {
     [m.dataReady, `市場資料已更新（台股 ${md(m.last)}）`, ''],
     [!nr || !!(nr && nr.done && (nr.done.s2At || !nr.done.envAt)), nr ? `完成 AI 審查（C 組，期限 ${md(m.X)} 越 07:30）` : '今天沒有交易訊號，C 組不需審查', nr && !(nr.done) && m.revealed ? `<button class="btn small primary" data-go="rules">去審查</button>` : '']];
   for (const e of epsDue()) tasks.push([false, e, `<button class="btn small" data-go="pdca">輸入</button>`]);
+  { const ps = D.pos, q = ps ? m.quotes[ps.t] : null, r = ps ? refPx(ps.t, ps.cost, ps.sh, ps.inc) : null;
+    if (ps && q.close <= r.stop) tasks.unshift(['bad', `${N[ps.t]} 收盤 ${q.close} 已跌破停損參考價 ${r.stop.toFixed(1)}：請決定賣出，或寫下繼續持有的理由`, `<button class="btn small primary" data-go="decide">去決定</button>`]); }
   const task = `<div class="card"><div class="ch"><b>▦ 今日任務</b><span class="muted">成交日 ${md(m.X)}</span></div>
-    ${tasks.map(([ok, t, b]) => `<div class="task ${ok ? 'ok' : ''}"><i>${ok ? '✔' : ''}</i><span>${t}</span>${b}</div>`).join('')}</div>`;
+    ${tasks.map(([ok, t, b]) => `<div class="task ${ok === 'bad' ? 'bad' : ok ? 'ok' : ''}"><i>${ok === 'bad' ? '!' : ok ? '✔' : ''}</i><span>${t}</span>${b}</div>`).join('')}</div>`;
   const warns = [];
   m.acc.forEach(a => { if (a.dd <= -0.10) warns.push(`${a.name.split('　')[0]} 回撤 ${pct(a.dd)}`); });
   if (m.missStreak >= 3) warns.push(`D 組連續 ${m.missStreak} 天未填`);
   if (String(m.cfg.dPaused) === 'true') warns.push('D 組暫停中');
   if (st.data.offline) warns.push('顯示上次資料，正在更新');
   const ps = D.pos, q = ps ? m.quotes[ps.t] : null;
-  const hold = ps ? `${N[ps.t]} ${(ps.sh / 1000).toFixed(2).replace(/\.00$/, '')} 張｜成本 ${(ps.cost / ps.sh).toFixed(1)}｜<span class="${cls((ps.sh * q.close + ps.inc) / ps.cost - 1)}">${pct((ps.sh * q.close + ps.inc) / ps.cost - 1)}</span>｜占 ${(ps.sh * q.close / D.nav * 100).toFixed(0)}%` : (!m.started ? '全現金，等待起跑' : '沒有個股（只有 0053 與現金）');
+  const rp = ps ? refPx(ps.t, ps.cost, ps.sh, ps.inc) : null;
+  const hold = ps ? `${N[ps.t]} ${(ps.sh / 1000).toFixed(2).replace(/\.00$/, '')} 張｜成本 ${(ps.cost / ps.sh).toFixed(1)}｜<span class="${cls((ps.sh * q.close + ps.inc) / ps.cost - 1)}">${pct((ps.sh * q.close + ps.inc) / ps.cost - 1)}</span>｜占 ${(ps.sh * q.close / D.nav * 100).toFixed(0)}%<div class="muted">停損參考 ${rp.stop.toFixed(1)}｜目標參考 ${rp.target ? rp.target.toFixed(1) : '—'}（只是參考，不會自動賣）</div>` : (!m.started ? '全現金，等待起跑' : '沒有個股（只有 0053 與現金）');
   return timeline + (warns.length ? `<div class="card warn"><b>⚠ ${warns.map(esc).join('｜')}</b></div>` : '') + disc + accts + task +
     `<div class="card"><b>我的持股</b>｜${hold}</div><div class="muted foot">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '—')}</div>`;
 }
@@ -162,12 +175,12 @@ function intlCard(title, coreOnly) {
   const more = coreOnly ? '' : `<details><summary>亞洲同業（盤中觀察，待驗證）</summary>${tbl(2)}</details>
     <details><summary>其他國際市場（威世、台指期日盤等）</summary>${tbl(3)}</details>`;
   return `<div class="card tight"><b>${title}</b>${tbl(1)}${more}
-    <div class="foot"><span class="muted">夜盤比日盤收盤｜抓取 ${esc(twTime(f))}</span><span>${coreOnly ? '<button class="btn small" data-go="market">市場 ›</button>' : ''}<button class="btn small" id="intlRefresh">重抓</button></span></div></div>`;
+    <div class="foot"><span class="muted">夜盤比日盤結算價｜抓取 ${esc(twTime(f))}</span><span>${coreOnly ? '<button class="btn small" data-go="market">市場 ›</button>' : ''}<button class="btn small" id="intlRefresh">重抓</button></span></div></div>`;
 }
 function intlText() {
   const L = (st.data.intl || []).filter(x => x.sym), by = {}; L.forEach(x => { by[x.sym] = x; });
   const n = by['TXF:N'];
-  const txf = n && n.close != null ? `台指期夜盤（近月）台灣 ${twTime(n.time)} 收 ${n.close}，${pct(n.chg, 2)}（對日盤收盤）；台股隔夜情緒，未做連動統計驗證` : '台指期夜盤：缺值';
+  const txf = n && n.close != null ? `台指期夜盤（近月）台灣 ${twTime(n.time)} 收 ${n.close}，${pct(n.chg, 2)}（對日盤結算價）；台股隔夜情緒，未做連動統計驗證` : '台指期夜盤：缺值';
   const out = [1, 2, 3].map(tr => `【${TLS.TIER_NAME[tr]}】` + (tr === 1 ? txf + '\n' : '') + TLS.INTL_TIERS.filter(it => it.tier === tr).map(it => { const x = by[it.sym]; return x ? `${it.name}（${it.sym}）台灣 ${twTime(x.time)} 收 ${x.close ?? '—'}，${pct(x.chg, 2)}；${it.note}` : `${it.name}：缺值`; }).join('\n'));
   return out.join('\n') + `\n（時間皆為台灣時間；抓取 ${(L.map(x => x.fetched).sort().pop() || '').replace('T', ' ')}；來源 Yahoo Finance、期交所；日韓盤中報價可能延遲約 20 分鐘）`;
 }
@@ -208,7 +221,7 @@ function market() {
   const N8 = tx('N'), sox = by['^SOX'], tsm = by['TSM'], ix = by['^IXIC'];
   const lead = (nm, x) => `${nm} <b class="${cls(x && x.chg)}">${x && !x.error ? pct(x.chg, 2) : '—'}</b>`;
   const sym = s => s.replace(/\.TWO?$/, '').replace('^TWII', '加權指數');
-  const tw = ['^TWII'].map(s => mkRow(by[s], sym(s))).join('') + mkRow(tx('D'), '近月合約') + mkRow(N8, '近月・比日盤')
+  const tw = ['^TWII'].map(s => mkRow(by[s], sym(s))).join('') + mkRow(tx('D'), '近月合約') + mkRow(N8, '近月・比日盤結算價')
     + ['2327.TW', '2492.TW', '3026.TW', '0053.TW'].map(s => mkRow(by[s], sym(s))).join('')
     + '<div class="mksep">被動元件同業</div>' + ['6173.TWO', '2478.TW', '2375.TW', '3090.TW'].map(s => mkRow(by[s], sym(s))).join('');
   const intl = ['6981.T', '6976.T', '6762.T', '009150.KS', 'VSH', '^SOX', '^IXIC', 'TSM', '^N225'].map(s => mkRow(by[s], s)).join('');
@@ -246,7 +259,10 @@ function formHtml(D) {
   let est = '';
   if (needLots && f.t) {
     const price = +f.impPrice || m.quotes[f.t].close, v = f.lots * 1000 * price;
+    const cash = dCash(D), unit = 1000 * price * (1 + TL.SLIP) * (1 + TL.FEE), maxL = Math.floor(cash / unit);
     est = `<div class="muted">約 ${money(v)} 元，占 D 組淨值 ${(v / D.nav * 100).toFixed(1)}%</div>`;
+    if (f.act === 'buy' && v * (1 + TL.SLIP) * (1 + TL.FEE) > cash) est += `<div class="ng">現金不足：可用約 ${money(cash)} 元，成交時會自動減為約 ${maxL} 張${maxL ? '' : '（買不到）'}</div>`;
+    if (f.act === 'buy') { const r = refPx(f.t, price, 1); est += `<div class="muted">以 ${price} 買進 → 停損參考 ${r.stop.toFixed(1)}（−10%）｜目標參考 ${r.target ? r.target.toFixed(1) + '（P75）' : '—'}｜只是參考，不會自動賣</div>`; }
   }
   return `<div class="card"><div class="ch"><b>✎ ${f.modify ? '修改（看過訊號後）' : 'D 組：我的決定'}</b></div>${f.modify ? '<div class="ng">這筆會記為「看過訊號後改變」，不會進 D 組成交。</div>' : ''}
   <div class="muted">預定成交日：<b>${fill}</b> 開盤（以後端判定為準）</div>
@@ -528,12 +544,24 @@ function epsBox() {
     closeModal(); toast('季報已存檔'); load(false);
   };
 }
+function groupsHelp() {
+  const g = [['A', '本金 99.5% 買 0053，之後不動', '大盤基準'], ["A'", '50% 0053＋50% 現金，不買個股', '低風險基準'],
+    ['B', '固定紀律：近兩季 EPS 為正、本益比 ≤ P25（近 3 年分布）、收盤站上 5 日線才買；本益比到 P75 賣出，虧損 10% 停損，停損後冷卻 20 個交易日', '規則本身有沒有用'],
+    ['C', '只審 B 的訊號，AI 兩階段審查後選採用、否決或延後；不能自己選股、不能改張數', 'AI 審查有沒有加分'],
+    ['D', '你自己的決定：每個成交日第一筆算數，08:30 前鎖定，成交日開盤成交；沒有自動停損', '人的判斷與紀律'],
+    ['影子', '跟 D 同一筆決定，但用你填的「衝動當下報價」立刻成交', '等開盤與馬上追的差別']];
+  return `<details class="help"><summary>各組說明（A／A'／B／C／D／影子線）</summary>
+  <table class="cmp"><tr><th>組</th><th>怎麼做</th><th>看什麼</th></tr>${g.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+  <div class="muted">共同設定：每組本金相同，起跑日開盤先買 50% 0053（A 為 99.5%），個股用剩下的現金。B／C 另有風控：單一個股 ≤ 淨值 25%、停損時虧損 ≤ 淨值 2.5%、現金保留 ≥ 10%，同時只持有一檔。D 的張數超過現金時，成交會自動減到買得起的張數。</div>
+  <div class="muted">比較：B−D＝紀律的價值｜C−B＝AI 的價值｜D−影子線＝等待的價值｜D−A＝選股的價值</div></details>`;
+}
 function showSettings(err) {
   modal(`<div class="big">設定</div>${err ? `<p class="ng">${esc(err)}</p>` : ''}
   <label>後端網址（GAS 部署網址）</label><input id="sUrl" value="${esc(localStorage.getItem(LS.url) || '')}">
   <label>密碼（試算表 Config 的 apiKey）</label><input id="sKey" value="${esc(localStorage.getItem(LS.key) || '')}">
   ${st.m && st.m.today < st.m.start ? `<label>模擬本金（起跑前可改，100～150 萬）</label><input id="sCap" type="number" step="50000" value="${st.m.capital}">` : ''}
-  <button class="btn primary full" id="sSave">儲存</button>${st.m ? '<button class="btn full" data-close>取消</button>' : ''}`);
+  <button class="btn primary full" id="sSave">儲存</button>${st.m ? '<button class="btn full" data-close>取消</button>' : ''}
+  ${groupsHelp()}`);
   $('#sSave').onclick = async () => {
     localStorage.setItem(LS.url, $('#sUrl').value.trim()); localStorage.setItem(LS.key, $('#sKey').value.trim());
     const cap = $('#sCap');
