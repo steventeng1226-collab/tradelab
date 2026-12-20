@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.0.1 */
+/* TradeLab 前端 v1.0.3 */
 'use strict';
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.3';
 const $ = s => document.querySelector(s);
 const N = TL.NAMES;
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D' };
@@ -41,6 +41,7 @@ async function load(full) {
     else toast(e.message);
   }
   st.m = TLM.build(st.data);
+  try { st.stats = st.data.intlHist && st.data.intlHist['^SOX'] ? TLS.compute(st.m.M, st.data.intlHist) : null; } catch (e) { st.stats = null; console.error(e); }
   render();
 }
 
@@ -98,6 +99,25 @@ function epsDue() {
   return out;
 }
 
+// ---------- 國際參考行情 ----------
+function intlCard(title) {
+  const L = (st.data.intl || []).filter(x => x.sym), by = {}; L.forEach(x => { by[x.sym] = x; });
+  if (!L.length) return '';
+  const f = L.map(x => x.fetched).sort().pop() || '';
+  const row = it => { const x = by[it.sym]; if (!x) return ''; return `<div class="row"><span class="k">${esc(it.name)}<br><span class="muted">${x.date ? x.date.slice(5) : '—'}｜${esc(it.note)}</span></span><span class="v">${x.close != null ? (+x.close).toLocaleString('zh-TW', { maximumFractionDigits: 2 }) : '失敗'} <span class="${cls(x.chg)}">${pct(x.chg, 2)}</span></span></div>`; };
+  return `<h2>${title}</h2><div class="card">${[1, 2, 3].map(tr => `<h3>${TLS.TIER_NAME[tr]}</h3>` + TLS.INTL_TIERS.filter(it => it.tier === tr).map(row).join('')).join('')}
+  <div class="muted">只有行情數據、不含 AI 意見｜抓取 ${esc(f.slice(5, 16).replace('T', ' '))}（台灣）</div><button class="btn" id="intlRefresh">重新抓取</button></div>`;
+}
+function intlText() {
+  const L = (st.data.intl || []).filter(x => x.sym), by = {}; L.forEach(x => { by[x.sym] = x; });
+  const out = [1, 2, 3].map(tr => `【${TLS.TIER_NAME[tr]}】` + TLS.INTL_TIERS.filter(it => it.tier === tr).map(it => { const x = by[it.sym]; return x ? `${it.name}（${it.sym}）${x.date || '—'} 收 ${x.close ?? '—'}，${pct(x.chg, 2)}；${it.note}` : `${it.name}：缺值`; }).join('\n'));
+  return out.join('\n') + `\n（抓取時間：台灣 ${(L.map(x => x.fetched).sort().pop() || '').replace('T', ' ')}；來源 Yahoo Finance；日韓盤中報價可能延遲約 20 分鐘）`;
+}
+function statsCard() {
+  if (!st.stats) return '<h2>國際連動統計</h2><div class="card">尚未取得海外歷史資料（後端執行 intlHistUpdate 後才有）。</div>';
+  return `<h2>國際連動統計（資料至 ${st.stats.cutoff}，每月重算）</h2>` + TL.STOCKS.concat('0053').map(t => `<details class="card"><summary><b>${t === '0053' ? '0053' : N[t]}</b></summary><pre>${esc(TLS.text(st.stats, t))}</pre></details>`).join('');
+}
+
 // ---------- ② 我的決定 ----------
 function decide() {
   const m = st.m, D = m.acc.find(a => a.k === 'D'), paused = m.cfg.dPaused === 'true';
@@ -107,11 +127,12 @@ function decide() {
     ${dg ? `<br><span class="muted">本益比 ${dg.pe ? dg.pe.toFixed(1) : '—'}｜歷史分位 ${dg.pct != null ? 'P' + Math.round(dg.pct) : '—'}</span>` : ''}
     ${lq ? `<br><span class="muted">即時 ${lq.price}（${lq.time.slice(11, 16)}）</span>` : ''}</span></div>`;
   }).join('')}<button class="btn" id="qAll">抓即時報價</button><div class="muted">只顯示公開數據；是否符合進場條件，送出後才揭曉。</div></div>`;
-  if (paused) return mkt + `<div class="card warn"><div class="big">D 組暫停中</div><button class="btn primary" id="unpause">恢復 D 組</button></div>`;
+  const intl = intlCard('國際參考行情');
+  if (paused) return mkt + intl + `<div class="card warn"><div class="big">D 組暫停中</div><button class="btn primary" id="unpause">恢復 D 組</button></div>`;
   let body = '';
   if (m.revealed && !st.form) body = revealCard() + `<button class="btn full" id="modify">看過訊號後想改（另記一筆，不影響 D 組成交）</button>`;
   else body = formHtml(D);
-  return mkt + body + `<button class="btn danger full" id="pause" style="margin-top:18px">一鍵暫停 D 組</button>`;
+  return mkt + intl + body + `<button class="btn danger full" id="pause" style="margin-top:18px">一鍵暫停 D 組</button>`;
 }
 function formHtml(D) {
   const m = st.m, f = st.form || (st.form = { act: null, t: D.pos ? D.pos.t : null, lots: 1, reasons: [], conf: null, note: '', impPrice: '', impAuto: null, impTime: '', modify: m.revealed });
@@ -193,20 +214,96 @@ function rules() {
       <div class="row"><span class="k">距停損（−10%）</span><span class="v">${pct(v / (p.cost * 0.9) - 1)}</span></div>
       <div class="row"><span class="k">P75 出場價（約）</span><span class="v">${d.p75 && d.eps ? (d.p75 * d.eps).toFixed(1) : '—'}</span></div></div>`;
   }
-  h += `<h2>C 組：AI 審查</h2>`;
-  const nr = m.cNeedReview;
+  h += `<h2>C 組：AI 兩階段審查</h2>`;
+  const nr = m.cNeedReview, rv = nr && nr.done;
   if (!nr) h += `<div class="card">今天沒有需要審查的買進訊號。停損與 P75 出場不等 AI，直接執行。</div>`;
-  else if (nr.done) h += `<div class="card">已貼回：<b>${nr.done.verdict}</b>（${nr.done.at.slice(5, 16).replace('T', ' ')}）<br>${esc(nr.done.reason)}</div>`;
-  else h += `<div class="card"><div class="big">期限 ${nr.deadline.replace('T', ' ')}（越南 07:30）</div>
-    <p>按「複製審查單」，貼到 AI Council，把結論貼回下面。</p><button class="btn" id="copyReview">複製審查單</button>
-    <label>AI 結論</label><div>${['採用', '否決', '延後'].map(v => `<button class="btn" data-verdict="${v}">${v}</button>`).join('')}</div>
-    <label>理由（貼上 AI 摘要）</label><textarea id="revReason" rows="4"></textarea>
-    <div class="muted">AI 只能採用、否決或延後，不能改買其他股票。延後＝今天不買，明天訊號還在就重新審查。</div></div>`;
-  return h + diffTable();
+  else {
+    h += `<div class="card"><div class="big">${N[nr.t]} 買進 ${nr.lots} 張｜期限 ${nr.deadline.replace('T', ' ')}（越南 07:30）</div>
+      <div class="muted">逾時規則：只完成第一階段 → 採第一階段（無補充資料）；貼了環境卡但第二階段未完成 → 不買；第一階段都沒做 → 未審查、不買。</div></div>`;
+    if (!rv) h += `<div class="card"><h3>第一階段：只看原始數據</h3><p>複製審查單貼到 AI Council，把完整回覆和結論貼回來。送出後鎖定。</p>
+      <button class="btn" id="copyReview">複製第一階段審查單</button>
+      <label>AI 第一階段完整回覆</label><textarea id="revFull" rows="6"></textarea>
+      <label>第一階段結論</label><div>${['採用', '否決', '延後'].map(v => `<button class="btn" data-s1="${v}">${v}</button>`).join('')}</div></div>`;
+    else {
+      h += `<div class="card"><h3>第一階段（已鎖定）</h3><b>${esc(rv.s1Verdict)}</b>｜${esc(rv.s1At.slice(5, 16).replace('T', ' '))}</div>`;
+      if (!rv.envAt) h += `<div class="card"><h3>市場環境卡（選填）</h3><p>沒有環境卡就以第一階段為準。貼上後必須在期限內完成第二階段，否則不買。</p>
+        <button class="btn" id="copyEnvTpl">複製環境卡範本</button><textarea id="envText" rows="8" placeholder="照範本填 8 項，每項註明資料日期與來源"></textarea>
+        <button class="btn primary" id="sendEnv">送出環境卡</button></div>`;
+      else if (!rv.s2At) h += `<div class="card"><h3>第二階段：加入環境卡</h3><p>環境卡已送出（${esc(rv.envAt.slice(5, 16).replace('T', ' '))}）。複製第二階段提示，貼到 AI Council。</p>
+        <button class="btn" id="copyStage2">複製第二階段提示</button>
+        <label>AI 第二階段完整回覆</label><textarea id="revFull2" rows="6"></textarea>
+        <label>結論若和第一階段不同：改變原因與採用的證據</label><textarea id="chgReason" rows="3"></textarea>
+        <label>最終結論</label><div>${['採用', '否決', '延後'].map(v => `<button class="btn" data-s2="${v}">${v}</button>`).join('')}</div></div>`;
+      else h += `<div class="card"><h3>第二階段（最終）</h3><b>${esc(rv.s2Verdict)}</b>｜${rv.changed ? '<span class="ng">已改變決定</span>：' + esc(rv.changeReason) : '維持第一階段結論'}</div>`;
+    }
+  }
+  return h + intlCard('國際參考行情（C 組審查用）') + statsCard() + diffTable();
 }
 function reviewSheet() {
-  const m = st.m, nr = m.cNeedReview, d = m.diag.find(x => x.t === nr.t);
-  return `【TradeLab C 組審查單】\n訊號日：${nr.signal}（收盤後）｜預定成交：${m.X} 開盤\n固定規則建議：買進 ${N[nr.t]} ${nr.t} ${nr.lots} 張\n收盤 ${d.close.toFixed(2)}｜近兩季年化 EPS ${d.eps.toFixed(2)}｜本益比 ${d.pe.toFixed(1)}\n滾動 3 年分位：P25 ${d.p25.toFixed(1)}／P50 ${d.p50.toFixed(1)}／P75 ${d.p75.toFixed(1)}（目前 P${Math.round(d.pct)}）\n收盤站上 5 日線：是\n規則：停損 −10%、PE 到 P75 出場、單檔 ≤25%、單筆風險 ≤2.5%\n\n請只用公開資訊判斷，回覆三選一：採用／否決／延後，並用三句話說明理由。不可建議改買其他股票。`;
+  const m = st.m, nr = m.cNeedReview, d = m.diag.find(x => x.t === nr.t), T = d.tech, f2 = v => v == null ? '—' : v.toFixed(2);
+  return `【TradeLab C 組審查單｜第一階段：只依原始數據獨立判斷】
+訊號日：${nr.signal}（收盤後）｜預定成交：${m.X} 開盤｜審查期限：${m.X} 台灣 08:30
+固定規則建議：買進 ${N[nr.t]} ${nr.t} ${nr.lots} 張（策略未通過回測驗證，屬模擬交易）
+
+一、估值（規則依據）
+收盤 ${f2(d.close)}｜近兩季年化 EPS ${f2(d.eps)}｜本益比 ${d.pe.toFixed(1)}
+滾動 3 年分位：P25 ${d.p25.toFixed(1)}／P50 ${d.p50.toFixed(1)}／P75 ${d.p75.toFixed(1)}（目前 P${Math.round(d.pct)}）
+
+二、技術面
+當日 ${pct(T.chg1, 2)}｜近 5 日 ${pct(T.chg5, 1)}
+5 日線 ${f2(d.ma5)}｜20 日線 ${f2(T.ma20)}｜60 日線 ${f2(T.ma60)}（均線為還原價）
+近 20 日區間 ${f2(T.lo20)}～${f2(T.hi20)}｜成交量 ${Math.round(T.vol / 1000).toLocaleString()} 張，20 日均量 ${Math.round(T.vol20 / 1000).toLocaleString()} 張
+
+三、國際市場與被動元件同業（行情數據，依連動統計分層）
+${intlText()}
+
+四、國際連動統計（歷史數據，非預測）
+${st.stats ? TLS.text(st.stats, nr.t) : '缺值：尚未取得海外歷史資料'}
+
+五、請你自行查證（只用此刻已公開的資訊，每項註明日期與來源）
+月營收（月增、年增、近 3 個月趨勢）、最近一季毛利率與 EPS 趨勢、外資／投信買賣超、融資增減、近期法說會或重大訊息
+
+規則：停損 −10%、PE 到 P75 出場、單檔 ≤25%、單筆風險 ≤2.5%。你只能三選一：採用／否決／延後；不可建議改買其他股票或改變張數。
+延後＝今天不買；之後若仍在 P25 估值區並重新站上 5 日線，會再送審。
+
+請依下列 6 段回答：
+1. 估值：為什麼便宜？
+2. 獲利：未來獲利有沒有下修風險？
+3. 趨勢：是否有止跌跡象？
+4. 同業與國際市場：是否支持這次判斷？（費半、NASDAQ、美光同時上漲多半是同一個因素，不可重複計算）
+5. 反方論證：如果買進後虧損，最可能的原因是什麼？
+6. 結論：採用／否決／延後（擇一）`;
+}
+function envTemplate() {
+  return `【TradeLab 市場環境卡】（每項註明資料日期、公開時間、來源；沒有可靠資料就寫「缺值」）
+① 法人籌碼（外資／投信／自營商買賣超，億元）：
+② 市場成交量（成交金額；與 20 日均量比較）：
+③ 市場廣度（上漲／下跌家數）：
+④ 恐慌指數 VIX（數值與近期變化）：
+⑤ 信用風險（美國高收益債利差，基點）：
+⑥ 被動元件族群（九檔平均漲跌；相對大盤）：
+⑦ 產業重大事件（漲價、擴產、需求、庫存、AI 資本支出）：
+⑧ 國際重大事件（利率、關稅、戰爭、出口管制）：
+（只放客觀數據與公開事件，不放主持人或 AI 的買賣建議；審查截止後才公開的資料不得使用）`;
+}
+function stage2Prompt() {
+  const m = st.m, nr = m.cNeedReview, rv = nr.done;
+  return `【TradeLab C 組審查｜第二階段：加入市場環境卡後重新評估】
+股票：${N[nr.t]} ${nr.t}｜訊號日 ${nr.signal}｜預定成交 ${m.X} 開盤｜期限 ${m.X} 台灣 08:30
+第一階段結論（已鎖定）：${rv.s1Verdict}
+
+市場環境卡：
+${rv.env || '缺值'}
+
+規則：
+1. 新增資訊不足以推翻原始判斷時，維持原決定。不得為了呈現分析價值而刻意改變結論。
+2. 若改變結論，必須指出是環境卡的哪幾項證據、為什麼足以推翻第一階段。
+3. 同一事件的多個報導只算一次；只能三選一：採用／否決／延後，不可改買其他股票或改變張數。
+
+請回答：
+A. 最終結論：採用／否決／延後
+B. 是否改變第一階段結論：是／否
+C. 改變（或維持）的原因與採用的證據`;
 }
 function diffTable() {
   const m = st.m; if (!m.started) return '';
@@ -262,6 +359,7 @@ function pdca() {
     h += tbl(p.reasons, '心理原因排行') + tbl(p.conf, '信心程度：最有把握的最賺嗎？') + '<div class="muted">一筆決定可能有多個原因，各列損益不能相加。</div>';
     if (p.fm.length) h += `<h3>看過訊號後的修改（AI 干預）</h3><div class="scroll"><table><tr><th>成交日</th><th>修改</th><th>20 日</th></tr>${p.fm.map(x => `<tr><td>${x.d.fill.slice(5)}</td><td>${actText(x.d)}</td><td class="${cls(x.s20)}">${x.pend ? '待成交' : pct(x.s20)}</td></tr>`).join('')}</table></div>`;
     if (p.sizing.length) h += `<h3>D 組已實現：選股與部位大小</h3><div class="scroll"><table><tr><th>股票</th><th>報酬（選股）</th><th>實際損益</th><th>部位效果</th></tr>${p.sizing.map(t => `<tr><td>${N[t.t]}</td><td class="${cls(t.ret)}">${pct(t.ret)}</td><td class="${cls(t.pnl)}">${money(t.pnl)}</td><td class="${cls(t.sizeEff)}">${money(t.sizeEff)}</td></tr>`).join('')}</table></div><div class="muted">部位效果＝實際損益 − 以 25% 標準部位計算的損益。</div>`;
+    h += cReviewTable() + samplesCard();
     h += `<button class="btn primary full" id="copyReport">複製本月報告（給 ChatGPT／Claude）</button>`;
   } else h += `<div class="card">${m.runStart} 起跑後才有檢討資料。</div>`;
   h += `<h2>資料維護</h2><div class="card"><button class="btn full" id="epsForm">輸入季報</button><button class="btn full" id="settings">設定</button><div class="muted">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '')}</div></div>`;
@@ -280,6 +378,24 @@ B−D ${money(g('B').nav - g('D').nav)}；C−D ${money(g('C').nav - g('D').nav)
 信心：${Object.entries(p.conf).map(([k, v]) => `${k} ${v.n}次 ${v.m ? pct(v.s / v.m) : '—'}`).join('；')}
 C 組審查：${p.cReview.map(r => `${r.sigDay} ${N[r.t]} ${r.status}`).join('；') || '無'}
 請依據以上數據做 PDCA 檢討；實驗期間不修改策略參數。`;
+}
+
+function cReviewTable() {
+  const m = st.m, R = m.reviews; if (!R.length) return '<h3>C 組審查紀錄</h3><div class="card">還沒有審查紀錄。</div>';
+  const fw = (t, day, k) => { const T = TLS.totalReturn(m.M, t), i = T.D.indexOf(day); return i > 0 && i + k < T.D.length ? T.TR[i + k] / T.AO[i] - 1 : null; };
+  return `<h3>C 組審查紀錄（成交日開盤起算的還原報酬）</h3><div class="scroll"><table><tr><th>訊號日</th><th>股票</th><th>第一階段</th><th>最終</th><th>改變</th><th>5日</th><th>20日</th><th>60日</th></tr>${R.map(r => {
+    const fill = m.M.nextTd(r.signal) || '';
+    return `<tr><td>${r.signal.slice(5)}</td><td>${N[r.t]}</td><td>${esc(r.s1Verdict)}</td><td>${esc(r.verdict)}</td><td>${r.changed ? '是' : '—'}</td>${[5, 20, 60].map(k => { const v = fill ? fw(r.t, fill, k) : null; return `<td class="${cls(v)}">${pct(v)}</td>`; }).join('')}</tr>`;
+  }).join('')}</table></div><div class="muted">「改變」＝第二階段推翻第一階段。報酬為該股本身的表現，用來檢查新增資訊是否有價值。</div>`;
+}
+function samplesCard() {
+  const m = st.m, B = m.R.B, D = m.R.D, nB = B.trades.length, nC = m.reviews.length, nCh = m.reviews.filter(r => r.changed).length, nD = D.trades.length;
+  const flag = n => n < 10 ? '<span class="ng">樣本不足，繼續觀察</span>' : '可初步比較';
+  return `<h3>有效獨立樣本數</h3><div class="card">
+    <div class="row"><span class="k">B 組完整交易</span><span class="v">${nB} 筆｜${flag(nB)}</span></div>
+    <div class="row"><span class="k">C 組審查（改變決定）</span><span class="v">${nC} 次（${nCh}）｜${flag(nC)}</span></div>
+    <div class="row"><span class="k">D 組完整交易</span><span class="v">${nD} 筆｜${flag(nD)}</span></div>
+    <div class="muted">回測 9 年只有 7 筆完整交易；時間長短不等於樣本足夠，未滿 10 筆不下結論。</div></div>`;
 }
 
 // ---------- 季報輸入、設定 ----------
@@ -336,12 +452,29 @@ function bindPage() {
   bind('#pause', async () => { if (await confirmBox('<div class="big">暫停 D 組？</div><p>暫停期間不能送出買賣，可隨時恢復。</p>')) { const r = await api({ method: 'POST', body: { action: 'pause', paused: true } }); toast(r.ok ? '已暫停' : r.error); load(false); } });
   bind('#unpause', async () => { const r = await api({ method: 'POST', body: { action: 'pause', paused: false } }); toast(r.ok ? '已恢復' : r.error); load(false); });
   bind('#copyReview', () => copy(reviewSheet()));
-  document.querySelectorAll('[data-verdict]').forEach(b => b.onclick = async () => {
-    const nr = st.m.cNeedReview, reason = $('#revReason').value.trim();
-    if (!reason) return toast('請貼上 AI 的理由');
-    if (!(await confirmBox(`<div class="big">貼回：${b.dataset.verdict}</div><p>送出後不可修改。</p>`))) return;
-    const r = await api({ method: 'POST', body: { action: 'review', signal: nr.signal, t: nr.t, verdict: b.dataset.verdict, reason } });
-    toast(r.ok ? '已貼回 ' + r.at.slice(11, 16) : r.error); load(false);
+  bind('#intlRefresh', async () => { try { const r = await api({ action: 'intl' }); if (!r.ok) throw new Error(r.error); st.data.intl = r.intl; toast('已更新國際行情'); render(); } catch (e) { toast(e.message); } });
+  const nrv = st.m.cNeedReview;
+  document.querySelectorAll('[data-s1]').forEach(b => b.onclick = async () => {
+    const full = $('#revFull').value.trim(); if (!full) return toast('請貼上 AI 第一階段的完整回覆');
+    if (!(await confirmBox(`<div class="big">第一階段：${b.dataset.s1}</div><p>送出後鎖定，不能修改。</p>`))) return;
+    const r = await api({ method: 'POST', body: { action: 'review1', signal: nrv.signal, t: nrv.t, verdict: b.dataset.s1, full, sheet: reviewSheet() } });
+    toast(r.ok ? '第一階段已鎖定 ' + r.at.slice(11, 16) : r.error); load(false);
+  });
+  bind('#copyEnvTpl', () => copy(envTemplate()));
+  bind('#sendEnv', async () => {
+    const env = $('#envText').value.trim(); if (!env) return toast('環境卡是空的');
+    if (!(await confirmBox('<div class="big">送出環境卡？</div><p>送出後必須在期限內完成第二階段，否則這次不買。</p>'))) return;
+    const r = await api({ method: 'POST', body: { action: 'env', signal: nrv.signal, t: nrv.t, env } });
+    toast(r.ok ? '環境卡已送出' : r.error); load(false);
+  });
+  bind('#copyStage2', () => copy(stage2Prompt()));
+  document.querySelectorAll('[data-s2]').forEach(b => b.onclick = async () => {
+    const full = $('#revFull2').value.trim(), reason = $('#chgReason').value.trim();
+    if (!full) return toast('請貼上 AI 第二階段的完整回覆');
+    if (b.dataset.s2 !== nrv.done.s1Verdict && !reason) return toast('結論改變了，請填寫原因與證據');
+    if (!(await confirmBox(`<div class="big">最終結論：${b.dataset.s2}</div><p>${b.dataset.s2 !== nrv.done.s1Verdict ? '與第一階段不同，' : ''}送出後不能修改。</p>`))) return;
+    const r = await api({ method: 'POST', body: { action: 'review2', signal: nrv.signal, t: nrv.t, verdict: b.dataset.s2, full, reason } });
+    toast(r.ok ? '最終結論已送出' : r.error); load(false);
   });
   bind('#copyReport', () => copy(monthReport()));
   bind('#epsForm', epsBox);

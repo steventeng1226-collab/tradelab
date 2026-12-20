@@ -1,4 +1,4 @@
-/* TradeLab v1.0.1：高對比、大字 */
+/* TradeLab v1.0.3：高對比、大字 */
 :root { --bg: #ffffff; --fg: #000000; --line: #000000; --card: #f4f4f4; --red: #c00000; --green: #006b2d; --blue: #0040b0; --amber: #8a5a00; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.5 "Noto Sans TC", "Microsoft JhengHei", sans-serif; -webkit-text-size-adjust: 100%; }
@@ -23,8 +23,9 @@ h3 { font-size: 19px; margin: 14px 0 6px; }
 .card.lock { background: #e9e9e9; text-align: center; font-weight: 700; }
 .big { font-size: 24px; font-weight: 800; }
 .muted { color: #222; font-size: 16px; }
-.pos { color: var(--green); font-weight: 800; }
-.neg { color: var(--red); font-weight: 800; }
+/* 台股慣例：漲紅、跌綠 */
+.pos { color: var(--red); font-weight: 800; }
+.neg { color: var(--green); font-weight: 800; }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid #999; }
 .row:last-child { border-bottom: 0; }
 .row .k { font-weight: 700; }
@@ -57,3 +58,4 @@ svg { width: 100%; height: auto; display: block; background: #fff; }
 #modal[hidden] { display: none; }
 #modal .box { background: #fff; border: 3px solid #000; border-radius: 14px; padding: 16px; max-width: 520px; width: 100%; max-height: 90vh; overflow: auto; }
 pre { white-space: pre-wrap; font-size: 15px; background: #fff; border: 1px solid #000; padding: 8px; border-radius: 6px; }
+details.card summary { cursor: pointer; font-size: 19px; }
