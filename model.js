@@ -12,7 +12,23 @@ const REASONS_BY = {   // v1.0.6：依動作分開的快速選項（可複選）
   hold: ['等待訊號', '估值偏高', '看不清方向', '不願停損', '照計畫持有', '其他'] };
 REASONS_BY.short = ['漲多了', '估值過高', '技術面轉弱', '國際股市重挫', '財經節目影響', '直覺判斷', '其他'];
 REASONS_BY.close = REASONS_BY.sell; REASONS_BY.sellall = REASONS_BY.sell; REASONS_BY.none = REASONS_BY.hold;
-const REASONS = [...new Set([].concat(REASONS_BY.buy, REASONS_BY.sell, REASONS_BY.hold))];
+// v1.2.1：D 組理由分三組（可複選）；舊紀錄的理由文字照樣保留、照樣統計
+const REASON_GROUPS = [
+  { k: 'up', label: '有利因素（可能會漲）', list: ['美股／費半大漲', '日系被動元件大漲', '台指期夜盤大漲', '連續大漲3天以上（追強勢）', '連續大跌3天以上（超跌反彈）', '估值偏低'] },
+  { k: 'down', label: '不利因素（可能會跌）', list: ['美股／費半大跌', '日系被動元件大跌', '台指期夜盤大跌', '連續大漲3天以上（過熱）', '估值偏高'] },
+  { k: 'stay', label: '不動／出場', list: ['等待訊號', '看不清方向', '照計畫持有', '停損／停利', '其他'] }];
+const reasonSide = r => { for (const g of REASON_GROUPS) if (g.list.includes(r)) return g.k; return ''; };
+// 方向檢查：做多卻只勾不利、放空卻只勾有利 → 提醒（不擋）
+function reasonWarn(items, reasons) {
+  const up = reasons.some(r => reasonSide(r) === 'up'), dn = reasons.some(r => reasonSide(r) === 'down'), w = [];
+  for (const it of items || []) {
+    if (it.act !== 'open') continue;
+    if (it.dir === 'long' && dn && !up) w.push('做多，但只勾了「不利因素」');
+    if (it.dir === 'short' && up && !dn) w.push('放空，但只勾了「有利因素」');
+  }
+  return [...new Set(w)];
+}
+const REASONS = [...new Set([].concat(REASONS_BY.buy, REASONS_BY.sell, REASONS_BY.hold, ...REASON_GROUPS.map(g => g.list)))];
 const ACCOUNTS = [
   { k: 'A', name: 'A　全部 0053' }, { k: 'Ap', name: "A'　50% 0053" }, { k: 'B', name: 'B　固定紀律' },
   { k: 'C', name: 'C　紀律＋AI' }];
@@ -77,8 +93,10 @@ function build(data, now) {
   const limitPrev = (t, d) => { const p = d && prevTd(d); return p ? limitOn(t, p) : null; };
   const actx = { px, ref, next: nextTd, limitPrev };
   const limitLast = Object.fromEntries(TL.TICKERS.filter(t => t !== '0053').map(t => [t, limitOn(t, last)]));
-  const dAct = DL.ledger((user.fills || []).filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });
+  const dAct = DL.ledger((user.fills || []).filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });   // v1.2.2：違規照實入帳
   const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o')), dOpt);
+  const dFillsRun = (user.fills || []).filter(f => f.date >= runStart);
+  const human = DL.humanCost(dFillsRun, { ...dOpt, plans: plansBy }, dPlan);   // v1.2.2 人性成本拆解
   const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
   // 目前部位的停損參考：最近一次計畫的停損價，沒有就多單 −10%、空單 +10%
   for (const o of dAct.open) {
@@ -124,7 +142,7 @@ function build(data, now) {
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
     actx, limitLast, holders: TLA.holders(user.holders || []),
-    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {
@@ -137,17 +155,23 @@ function build(data, now) {
     const tstat = arr => ({ n: arr.length, win: arr.length ? arr.filter(x => x.pnl > 0).length / arr.length : null, avg: arr.length ? arr.reduce((s, x) => s + x.pnl, 0) / arr.length : null, sum: arr.reduce((s, x) => s + x.pnl, 0) });
     // 盤中出場價 vs 當天收盤：多單賣得比收盤高＝止損有效／賣得比收盤低＝砍在低點（空單相反）
     const exits = dAct.fills.filter(f => f.status === 'exit' && !f.blocked).map(f => { const c = px(f.t, f.date, 'c'); if (c == null) return null; const k = DL.KINDS[f.kind]; const better = k.side < 0 ? f.price - c : c - f.price; return { ...f, close: c, edge: better * f.shares }; }).filter(Boolean);
-    const unplanned = dAct.fills.filter(f => f.blocked).length;
+    const unplanned = dAct.viol.length;
+    const violBy = {}; for (const f of dAct.viol) violBy[f.status] = (violBy[f.status] || 0) + 1;
+    // 行為標籤（你自己標的，主觀）：次數與相關已實現損益（只供參考，不和拆解相加）
+    const tagBy = {}; for (const f of dAct.fills) if (f.tag) { const o = tagBy[f.tag] = tagBy[f.tag] || { n: 0, pnl: 0 }; o.n++; o.pnl += f.realized || 0; }
+    // 追價：計畫內進場價比當天開盤價高（做多）／低（放空）多少
+    const ents = dAct.fills.filter(f => !f.viol && !f.blocked && f.status !== 'exit').map(f => { const o = px(f.t, f.date, 'o'); if (o == null) return null; const side = DL.KINDS[f.kind].side; return { pct: side * (f.price - o) / o, cost: side * (f.price - o) * f.shares }; }).filter(Boolean);
+    const chase = { n: ents.length, avg: ents.length ? ents.reduce((a, x) => a + x.pct, 0) / ents.length : 0, cost: ents.reduce((a, x) => a + x.cost, 0), worse: ents.filter(x => x.pct > 0).length };
     const byReason = {};
     for (const x of T) { const p = plansBy[x.d0], rs = p && p.reasons && p.reasons.length ? p.reasons : ['（未選）']; for (const r of rs) { const o = byReason[r] = byReason[r] || { n: 0, s: 0 }; o.n++; o.s += x.pnl; } }
     return { acts, trades: tstat(T), long: tstat(T.filter(x => x.dir === 'long')), short: tstat(T.filter(x => x.dir === 'short')), dayTrade: tstat(dts),
       exits, exitGood: exits.filter(x => x.edge > 0).length, exitBad: exits.filter(x => x.edge < 0).length, exitEdge: exits.reduce((s, x) => s + x.edge, 0),
-      gap: dAct.pnl - dPlan.pnl, maxInvested: dAct.maxInvested, unplanned, byReason, breaches: dAct.open.filter(o => o.breach).length,
+      gap: dAct.pnl - dPlan.pnl, maxInvested: dAct.maxInvested, unplanned, violBy, tagBy, chase, human, byReason, breaches: dAct.open.filter(o => o.breach).length,
       limitExits: TLA.limitExits(dAct.fills, cal.filter(d => d >= runStart), actx),
-      costs: { B: R.B.log.costs, C: R.C.log.costs, D: dAct.fills.reduce((s, f) => s + (f.blocked ? 0 : f.fee + f.tax + f.sbl), 0) }, cReview: R.C.cReview };
+      costs: { B: R.B.log.costs, C: R.C.log.costs, D: dAct.costs }, cReview: R.C.cReview };
   }
 }
 
-const api = { build, nowTW, nowVN, REASONS, REASONS_BY, ACCOUNTS };
+const api = { build, nowTW, nowVN, REASONS, REASONS_BY, REASON_GROUPS, reasonSide, reasonWarn, ACCOUNTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLM = api;
 })(this);

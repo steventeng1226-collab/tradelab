@@ -1,4 +1,4 @@
-/* TradeLab D 組計算 v1.1.0：開盤前計畫線 vs 真實成交線（前端與 GAS 共用，不碰畫面，node 可測）
+/* TradeLab D 組計算 v1.2.2（v1.2.1 加：截圖讀出的資料整理；v1.2.2：計畫外成交照實入帳＋標違規、人性成本拆解）：開盤前計畫線 vs 真實成交線（前端與 GAS 共用，不碰畫面，node 可測）
  * - 真實成交：每筆照券商成交回報輸入（日期、時間、標的、交易別、價格、股數），費用照 Config（手續費折扣、融資利率）
  * - 計畫線：開盤前計畫的上限張數，全部用開盤價成交；計畫寫「出場」才在那天開盤出場
  * - 平均成本法（同券商「持有成本」）；當沖：同日同檔買賣相抵的股數，賣方證交稅 0.3% → 0.15%
@@ -13,7 +13,7 @@ const KINDS = { '現買': { side: 1, cr: 'cash' }, '現賣': { side: -1, cr: 'ca
 const FEE_RATE = 0.001425, FEE_MIN = 20, TAX_STK = 0.003, TAX_DT = 0.0015, TAX_ETF = 0.001, SBL_FEE = 0.0008, MARGIN_LOAN = 0.6;
 const STATUS_TEXT = { ok: '計畫內', exit: '出場', noplan: '計畫外進場', over: '超過計畫張數', dir: '方向與計畫不同', reverse: '反手（先出清再進場）',
   max2: '超過 2 檔', noshort: '0053 不開放放空', notstock: '標的錯誤', late: '補登計畫' };
-const BLOCK = new Set(['noplan', 'over', 'dir', 'reverse', 'max2', 'noshort', 'notstock']);
+const VIOL = new Set(['noplan', 'over', 'dir', 'reverse', 'max2', 'noshort']);   // v1.2.2：違規照實入帳、只標記（不再擋下）
 
 const fl = x => Math.floor(x + 1e-9);
 function fee(amount, disc) { return amount > 0 ? Math.max(FEE_MIN, fl(amount * FEE_RATE * disc)) : 0; }
@@ -27,7 +27,8 @@ function originalPlans(plans) {
 }
 
 /* 帳本：fills 依日期、時間排序後逐筆處理
- * opt: { disc, rate, plans(原始計畫 by fill), check(是否做計畫內檢查), px(t,d,'o'|'c'|'h'|'l'), days(交易日清單), div(t,d)→每股股利, start, last }
+ * opt: { disc, rate, plans(原始計畫 by fill), check(是否做計畫內檢查), px(t,d,'o'|'c'|'h'|'l'), days(交易日清單), div(t,d)→每股股利, start, last,
+ *        clip(出場股數超過持股時只平掉持有的部分，給人性成本拆解用) }
  */
 function ledger(fillsIn, opt) {
   const disc = opt.disc == null ? 0.5 : +opt.disc, rate = opt.rate == null ? 0.065 : +opt.rate;
@@ -36,7 +37,7 @@ function ledger(fillsIn, opt) {
   const out = [], trades = [], daily = [], byDay = {};
   for (const f of fills) (byDay[f.date] = byDay[f.date] || []).push(f);
   const days = [...new Set([...(opt.days || []).filter(d => !opt.start || d >= opt.start), ...Object.keys(byDay)])].sort();
-  let realizedCum = 0, prevDay = null, maxInvested = 0;
+  let realizedCum = 0, prevDay = null, maxInvested = 0, costs = 0, intPaid = 0;
   const entryUsed = {};   // date|t → 已進場股數（計畫上限檢查）
   for (const d of days) {
     // 融資利息：以日曆天累計（上一個處理日 → 今天）
@@ -45,26 +46,33 @@ function ledger(fillsIn, opt) {
     // 除息：做多收股利、放空賠股利（除息日入帳）
     for (const t in pos) { const a = opt.div ? opt.div(t, d) : 0; if (a && pos[t].sh) { const amt = pos[t].sh * a; realized += amt; if (pos[t].trade) pos[t].trade.pnl += amt; } }
     const dayBuy = {}, daySell = {}, sellAmt = {};
-    for (const f of byDay[d] || []) {
-      const k = KINDS[f.kind], t = f.t, p = P(t), sh = +f.shares, price = +f.price, amount = price * sh;
+    const queue = (byDay[d] || []).slice();
+    while (queue.length) {
+      const f = queue.shift();
+      const k = KINDS[f.kind], t = f.t, p = P(t);
       const r = { ...f, fee: 0, tax: 0, sbl: 0, realized: 0, status: 'ok' };
-      if (!k || TICKERS.indexOf(t) < 0) { r.status = 'notstock'; out.push(r); continue; }
-      const opens = (k.side > 0 && p.sh >= 0) || (k.side < 0 && p.sh <= 0);
+      if (!k || TICKERS.indexOf(t) < 0) { r.status = 'notstock'; r.blocked = true; out.push(r); continue; }
+      let opens = (k.side > 0 && p.sh >= 0) || (k.side < 0 && p.sh <= 0);
+      // 出場股數超過持股（反手）：拆成「平掉持有」＋「反向新倉」兩段；clip 模式只留平倉那段
+      if (!opens && +f.shares > Math.abs(p.sh)) {
+        const rest = +f.shares - Math.abs(p.sh);
+        if (!opt.clip) queue.unshift({ ...f, shares: rest, id: (f.id || '') + '~r', splitOf: f.id, _rev: true });
+        r.shares = Math.abs(p.sh); r.split = true;
+      }
+      const sh = +r.shares, price = +r.price, amount = price * sh;
       if (!opens) r.status = 'exit';
-      if (opt.check) {
-        if (!opens && sh > Math.abs(p.sh)) r.status = 'reverse';
-        else if (opens) {
-          const dir = k.side > 0 ? 'long' : 'short', plan = opt.plans && opt.plans[d], item = plan && (plan.items || []).find(x => x.t === t && x.act === 'open');
-          const held = Object.keys(pos).filter(x => pos[x].sh !== 0 && x !== t).length;
-          if (dir === 'short' && t === '0053') r.status = 'noshort';
-          else if (!item) r.status = 'noplan';
-          else if (item.dir !== dir) r.status = 'dir';
-          else if ((entryUsed[d + '|' + t] || 0) + sh > item.maxLots * 1000) r.status = 'over';
-          else if (p.sh === 0 && held >= 2) r.status = 'max2';
-          else r.status = plan.late ? 'late' : 'ok';
-        }
-        if (BLOCK.has(r.status)) { r.blocked = true; out.push(r); continue; }
-        if (opens) entryUsed[d + '|' + t] = (entryUsed[d + '|' + t] || 0) + sh;
+      if (opt.check && opens) {
+        const dir = k.side > 0 ? 'long' : 'short', plan = opt.plans && opt.plans[d], item = plan && (plan.items || []).find(x => x.t === t && x.act === 'open');
+        const held = Object.keys(pos).filter(x => pos[x].sh !== 0 && x !== t).length;
+        if (f._rev) r.status = 'reverse';
+        else if (dir === 'short' && t === '0053') r.status = 'noshort';
+        else if (!item) r.status = 'noplan';
+        else if (item.dir !== dir) r.status = 'dir';
+        else if ((entryUsed[d + '|' + t] || 0) + sh > item.maxLots * 1000) r.status = 'over';
+        else if (p.sh === 0 && held >= 2) r.status = 'max2';
+        else r.status = plan.late ? 'late' : 'ok';
+        entryUsed[d + '|' + t] = (entryUsed[d + '|' + t] || 0) + sh;
+        if (VIOL.has(r.status)) r.viol = true;   // 照實入帳，只標記違規
       }
       // 價格是否落在當天高低點之間（收盤資料進來後才知道）
       if (opt.px) { const h = opt.px(t, d, 'h'), l = opt.px(t, d, 'l'); r.range = h == null || l == null ? 'pending' : (price <= h + 1e-6 && price >= l - 1e-6 ? 'ok' : 'out'); }
@@ -79,7 +87,7 @@ function ledger(fillsIn, opt) {
         const q = sh, frac = q / Math.abs(p.sh);
         if (p.sh > 0) {   // 賣出多單
           const part = p.cost * frac, intr = p.intAcc * frac;
-          r.realized = amount - r.fee - r.tax - part - intr; r.cost = part; r.interest = Math.round(intr);
+          r.realized = amount - r.fee - r.tax - part - intr; r.cost = part; r.interest = Math.round(intr); intPaid += intr;
           p.cost -= part; p.loan -= p.loan * frac; p.intAcc -= intr; p.sh -= q;
         } else {          // 回補空單
           const part = p.proceeds * frac;
@@ -88,6 +96,7 @@ function ledger(fillsIn, opt) {
         realized += r.realized;
       }
       if (p.trade) { p.trade.pnl += r.realized; p.trade.fills++; p.trade.maxCost = Math.max(p.trade.maxCost, p.sh > 0 ? p.cost : p.proceeds); }
+      if (p.trade && r.viol) p.trade.viol = true;
       if (p.sh === 0 && p.trade) { p.trade.d1 = d; trades.push(p.trade); p.trade = null; p.cost = p.proceeds = p.loan = p.intAcc = 0; }
       out.push(r);
     }
@@ -118,11 +127,14 @@ function ledger(fillsIn, opt) {
     prevDay = d;
   }
   // 已實現加總（依日期、標的，給對帳）
-  const recon = {}; for (const r of out) if (!r.blocked) { const k = r.date + '|' + r.t; recon[k] = (recon[k] || 0) + (r.realized || 0); }
+  const recon = {}; for (const r of out) if (!r.blocked) { const k = r.date + '|' + r.t; recon[k] = (recon[k] || 0) + (r.realized || 0); costs += r.fee + r.tax + r.sbl; }
+  let intOpen = 0; for (const t in pos) if (pos[t].sh > 0) intOpen += pos[t].intAcc;
+  costs += intPaid + intOpen;   // 費用合計＝手續費＋稅＋融券費＋融資利息（已付＋未付）
   const open = Object.keys(pos).filter(t => pos[t].sh).map(t => { const p = pos[t]; return { t, sh: p.sh, dir: p.sh > 0 ? 'long' : 'short', avg: p.sh > 0 ? p.cost / p.sh : p.proceeds / -p.sh, cost: p.sh > 0 ? p.cost : p.proceeds, loan: p.loan, interest: p.intAcc, d0: p.trade && p.trade.d0 }; });
   trades.forEach(x => { x.ret = x.maxCost ? x.pnl / x.maxCost : 0; x.days = daysBetween(x.d0, x.d1); x.dayTrade = x.d0 === x.d1; });
   const last = daily[daily.length - 1] || { realizedCum: 0, unreal: 0, cum: 0 };
-  return { fills: out, trades, daily, open, recon, maxInvested, pnl: last.cum, realized: last.realizedCum, unreal: last.unreal, ret: maxInvested ? last.cum / maxInvested : 0 };
+  return { fills: out, trades, daily, open, recon, maxInvested, costs, gross: last.cum + costs, pnl: last.cum, realized: last.realizedCum, unreal: last.unreal, ret: maxInvested ? last.cum / maxInvested : 0,
+    viol: out.filter(r => r.viol) };
 }
 
 // 計畫線：原始計畫轉成開盤價成交的假想成交
@@ -148,13 +160,117 @@ function planFills(plansBy, openPx) {
 }
 
 // 伺服器端：檢查一筆新成交能不能存（只看計畫與部位，不需要股價）
+// v1.2.2：違規也存（照實入帳），回傳違規種類讓畫面提醒；只有標的或交易別錯誤才拒絕
 function checkFill(fills, plans, f) {
   const by = originalPlans(plans);
   const L = ledger(fills.concat([{ ...f, id: f.id || 'NEW' }]), { check: true, plans: by });
-  const r = L.fills.find(x => x.id === (f.id || 'NEW'));
-  return { ok: !r.blocked, status: r.status, text: STATUS_TEXT[r.status] || r.status };
+  const rs = L.fills.filter(x => x.id === (f.id || 'NEW') || x.splitOf === (f.id || 'NEW'));
+  const bad = rs.find(x => x.blocked), v = rs.find(x => x.viol), r = bad || v || rs[0];
+  return { ok: !bad, viol: !!v, status: r.status, text: STATUS_TEXT[r.status] || r.status };
 }
 
-const api = { KINDS, STOCKS, TICKERS, NAMES, STATUS_TEXT, FEE_RATE, TAX_STK, TAX_DT, TAX_ETF, SBL_FEE, fee, ledger, planFills, originalPlans, checkFill, daysBetween };
+/* v1.2.2 人性成本拆解：D 真實 − D 計畫 ＝ 成交價差＋張數與出場時機差＋計畫外成交＋費用差（四項相加剛好等於總差距，不重複計算）
+ * R  ＝ 全部真實成交
+ * R0 ＝ 拿掉違規進場（反手只留平倉那段）
+ * R0'＝ R0 但每筆都改用當天開盤價
+ * P  ＝ 計畫線（上限張數全部開盤價成交）
+ * 成交價差＝毛損益(R0)−毛損益(R0')；張數與出場時機差＝毛損益(R0')−毛損益(P)；計畫外成交＝毛損益(R)−毛損益(R0)；費用差＝費用(P)−費用(R)
+ */
+function humanCost(fills, opt, planLedger) {
+  const R = ledger(fills, { ...opt, check: true });
+  // 拿掉違規進場的股數；之後反向的成交先抵掉這些股數（避免平倉單變成新倉）
+  const kept = {}, removed = {};
+  for (const r of R.fills) {
+    if (r.blocked) continue;
+    const id = r.splitOf || r.id, side = KINDS[r.kind].side;
+    let sh = +r.shares;
+    if (r.viol) { removed[r.t] = (removed[r.t] || 0) + side * sh; kept[id] = kept[id] || 0; continue; }
+    const rem = removed[r.t] || 0;
+    if (rem && Math.sign(rem) === -side) { const take = Math.min(sh, Math.abs(rem)); sh -= take; removed[r.t] = rem + side * take; }
+    kept[id] = (kept[id] || 0) + sh;
+  }
+  const keep = fills.filter(f => !f.void && kept[f.id] > 0).map(f => ({ ...f, shares: kept[f.id] }));
+  const R0 = ledger(keep, { ...opt, check: false, clip: true });
+  const R0o = ledger(keep.map(f => { const o = opt.px ? opt.px(f.t, f.date, 'o') : null; return o == null ? f : { ...f, price: o }; }), { ...opt, check: false, clip: true });
+  const P = planLedger;
+  const parts = { price: R0.gross - R0o.gross, size: R0o.gross - P.gross, offplan: R.gross - R0.gross, fees: P.costs - R.costs };
+  return { total: R.pnl - P.pnl, parts, check: Math.round(parts.price + parts.size + parts.offplan + parts.fees - (R.pnl - P.pnl)), violCount: R.viol.length };
+}
+const TAGS = ['開盤追價', '臨時加碼', '過早獲利了結', '捨不得停損', '恐慌賣出', '看錯當沖', '照計畫'];
+
+// ---------- v1.2.1：Gemini 讀截圖後的整理（純函式，前後端與測試共用） ----------
+// 輸入：Gemini 回傳的 records；輸出：待確認的成交 fills、對帳 recons、略過 skipped
+const OCR_NAMES = [['華新科', '2492'], ['華新', '2492'], ['國巨', '2327'], ['禾伸堂', '3026'], ['元大電子', '0053']];
+function ocrTicker(r) {
+  const code = String(r.code || '').replace(/\D/g, '');
+  if (TICKERS.indexOf(code) >= 0) return code;
+  const name = String(r.name || '');
+  for (const [k, v] of OCR_NAMES) if (name.indexOf(k) >= 0) return v;
+  if (/0053/.test(name)) return '0053';
+  return '';
+}
+function ocrKind(side) {
+  const x = String(side || '');
+  const buy = /買/.test(x), sell = /賣/.test(x);
+  if (buy === sell) return '';
+  if (/券/.test(x)) return buy ? '券買' : '券賣';
+  if (/資/.test(x)) return buy ? '資買' : '資賣';
+  return buy ? '現買' : '現賣';
+}
+function ocrDate(v, today) {
+  const s = String(v || '').replace(/[年月]/g, '/').replace(/日/g, '').replace(/-/g, '/').trim();
+  let m = s.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/), y, mo, d;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = s.match(/(\d{1,2})\/(\d{1,2})/))) { mo = +m[1]; d = +m[2]; y = +today.slice(0, 4); if (mo > +today.slice(5, 7)) y--; }
+  else return '';
+  if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return '';
+  return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+function ocrTime(v) { const m = String(v || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? m[1].padStart(2, '0') + ':' + m[2] + ':' + (m[3] || '00') : ''; }
+const num = v => { if (v === null || v === undefined || v === '') return null; const x = +String(v).replace(/[,，\s元股]/g, ''); return isFinite(x) ? x : null; };
+function ocrNormalize(records, today) {
+  const fills = [], recons = [], skipped = [], groups = {};
+  (records || []).forEach((r, i) => {
+    const type = String(r.type || '').toLowerCase(), t = ocrTicker(r), date = ocrDate(r.date, today), label = (r.name || r.code || '?') + ' ' + (r.side || '');
+    if (!t) return skipped.push({ i, why: '不是這 4 檔：' + label });
+    if (type === 'pnl') {
+      const pnl = num(r.pnl);
+      if (pnl === null || !date) return skipped.push({ i, why: '損益明細缺日期或損益：' + label });
+      return recons.push({ date, t, broker: pnl, fee: num(r.fee), tax: num(r.tax), kind: ocrKind(r.side), price: num(r.price), shares: num(r.filled != null ? r.filled : r.shares), orderNo: String(r.orderNo || '') });
+    }
+    const filled = num(r.filled != null ? r.filled : r.shares) || 0;
+    if (/失敗|刪單|取消|已刪|未成交/.test(String(r.status || '')) && !filled) return skipped.push({ i, why: '委託失敗或未成交：' + label });
+    if (!filled) return skipped.push({ i, why: '成交 0：' + label });
+    const key = r.orderNo ? t + '|' + r.orderNo : 'x' + i;
+    (groups[key] = groups[key] || { order: [], fill: [] })[type === 'order' ? 'order' : 'fill'].push({ r, t, date, filled });
+  });
+  for (const key of Object.keys(groups)) {
+    const g = groups[key], ord = g.order[0], base = g.fill.length ? g.fill : g.order.slice(0, 1);
+    for (const x of base) {
+      const r = x.r, o = ord && ord.r, notes = [];
+      const time = ocrTime(r.time) || (o ? ocrTime(o.time) : '');
+      const price = num(r.fillPrice) || num(r.price) || (o ? num(o.fillPrice) : null);
+      const kind = ocrKind(r.side) || (o ? ocrKind(o.side) : '');
+      if (!time) notes.push('缺成交時間，請補上');
+      if (!g.fill.length && !num(r.fillPrice)) notes.push('只有委託圖，價格是委託價，請核對成交價');
+      if (!kind) notes.push('看不出買或賣，請選交易別');
+      const oTime = o ? ocrTime(o.time) : '';
+      fills.push({ date: x.date || (ord && ord.date) || '', time, t: x.t, kind, price, shares: x.filled, orderNo: String(r.orderNo || ''),
+        orderTime: oTime, orderPrice: o ? num(o.price) : null, note: notes.join('；') });
+    }
+  }
+  fills.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  // 同日同檔的損益明細加總成一筆對帳（券商一張賣單可能分好幾筆沖抵）
+  const rb = {};
+  for (const r of recons) { const k = r.date + '|' + r.t; if (!rb[k]) rb[k] = { date: r.date, t: r.t, broker: 0, n: 0 }; rb[k].broker += r.broker; rb[k].n++; }
+  return { fills, recons: Object.values(rb), reconDetail: recons, skipped };
+}
+// 與已記錄的成交比對，找可能重複
+function ocrDup(f, existing) {
+  return (existing || []).some(e => !e.void && e.date === f.date && e.t === f.t && e.kind === f.kind && +e.price === +f.price && +e.shares === +f.shares &&
+    (!f.time || !e.time || String(e.time).slice(0, 5) === f.time.slice(0, 5)));
+}
+
+const api = { KINDS, STOCKS, TICKERS, NAMES, STATUS_TEXT, FEE_RATE, TAX_STK, TAX_DT, TAX_ETF, SBL_FEE, fee, ledger, planFills, originalPlans, checkFill, humanCost, TAGS, VIOL, daysBetween, ocrNormalize, ocrDup, ocrKind, ocrDate };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DL = api;
 })(this);

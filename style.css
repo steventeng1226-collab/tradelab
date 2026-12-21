@@ -216,3 +216,14 @@ tr.dim td { opacity: .55; } .btn[disabled] { opacity: .35; }
 .lim.up { background: #d23a3a; } .lim.dn { background: #1b8a4b; }
 .limnote { margin-top: 6px; padding: 6px 8px; border-radius: 8px; font-size: 13px; line-height: 1.5; } .limnote.up { background: #fdecec; } .limnote.dn { background: #e8f5ee; }
 .task.info i { background: #1f5fbf; border-color: #1f5fbf; color: #fff; font-style: normal; font-weight: 800; }
+/* v1.2.1 理由分組、讀截圖 */
+.rg { border-left: 5px solid #bbb; padding: 4px 0 6px 10px; margin: 6px 0; }
+.rg.up { border-color: #c62828; } .rg.down { border-color: #2e7d32; }
+.rgl { font-weight: 800; font-size: 15px; margin-bottom: 4px; }
+.rg.up .rgl { color: #c62828; } .rg.down .rgl { color: #2e7d32; }
+.ocr-row { border: 1px solid #ccd; border-radius: 10px; padding: 8px; margin: 8px 0; background: #f7f8fc; }
+.ocr-row.dup { background: #fff4e5; }
+.ocr-row .grid-in { margin-top: 4px; }
+/* v1.2.2 違規成交 */
+tr.viol td { background: #fdecea; }
+.viol-tag { color: #fff; background: #c62828; border-radius: 6px; padding: 1px 6px; font-weight: 800; font-size: 13px; white-space: nowrap; }
