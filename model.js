@@ -1,18 +1,20 @@
-/* TradeLab 模型 v1.0.6：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.1.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
+const DL = (typeof module !== 'undefined' && module.exports) ? require('./dlab.js') : root.DL;
 const { Market, simulate, diagnose, segStats, ddiff, addDays, STOCKS, NAMES, LOT } = TL;
 
 const REASONS_BY = {   // v1.0.6：依動作分開的快速選項（可複選）
   buy: ['估值便宜', '基本面改善', '技術面止跌', '國際股市大漲', '害怕錯過（FOMO）', '開盤追價', '想攤平', '財經節目影響', '直覺判斷', '其他'],
   sell: ['達到目標價', '基本面惡化', '跌破支撐', '國際股市重挫', '恐慌賣出', '過早獲利了結', '缺乏持有信心', '財經節目影響', '直覺判斷', '其他'],
   hold: ['等待訊號', '估值偏高', '看不清方向', '不願停損', '照計畫持有', '其他'] };
-REASONS_BY.sellall = REASONS_BY.sell; REASONS_BY.none = REASONS_BY.hold;
+REASONS_BY.short = ['漲多了', '估值過高', '技術面轉弱', '國際股市重挫', '財經節目影響', '直覺判斷', '其他'];
+REASONS_BY.close = REASONS_BY.sell; REASONS_BY.sellall = REASONS_BY.sell; REASONS_BY.none = REASONS_BY.hold;
 const REASONS = [...new Set([].concat(REASONS_BY.buy, REASONS_BY.sell, REASONS_BY.hold))];
 const ACCOUNTS = [
   { k: 'A', name: 'A　全部 0053' }, { k: 'Ap', name: "A'　50% 0053" }, { k: 'B', name: 'B　固定紀律' },
-  { k: 'C', name: 'C　紀律＋AI' }, { k: 'D', name: 'D　我的決定' }, { k: 'S', name: 'D 即時追價影子線' }];
+  { k: 'C', name: 'C　紀律＋AI' }];
 
 function nowTW(date) {
   const s = (date || new Date()).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' });
@@ -56,7 +58,24 @@ function build(data, now) {
     R.B = simulate(M, { ...opt, mode: 'B', preStart: true });
     const bSignals = {}; for (const x of R.B.sigs) bSignals[x.day] = x.t;     // C 組只審查 B 組的訊號
     R.C = simulate(M, { ...opt, mode: 'C', reviews, preStart: true, bSignals });
-    R.D = simulate(M, { ...opt, mode: 'D', decisions: decs }); R.S = simulate(M, { ...opt, mode: 'S', decisions: decs });
+  }
+  // ---------- D 組 v1.1.0：開盤前計畫線 vs 真實成交線（本金不限，看損益金額） ----------
+  const plansAll = (user.plans || []).filter(p => p.fill >= runStart), plansBy = DL.originalPlans(plansAll);
+  const raw = data.prices || {}, hl = {};
+  for (const t of TL.TICKERS) { const r = raw[t], m = {}; if (r && r.h) r.ts.forEach((ts, i) => { const d = new Date((ts + 8 * 3600) * 1000).toISOString().slice(0, 10); if (d) m[d] = [r.h[i], r.l[i]]; }); hl[t] = m; }
+  const px = (t, d, k) => { const S = M.s[t]; if (!S || !calSet.has(d) || !(S.vol[d] > 0)) return null;
+    if (k === 'o') return S.native_o[d]; if (k === 'c') return S.native_c[d];
+    const x = hl[t][d]; if (!x || x[0] == null) return null; const f = S.native_c[d] / S.adj_c[d]; return (k === 'h' ? x[0] : x[1]) * f; };
+  const dOpt = { disc: cfg.feeDiscount === '' || cfg.feeDiscount == null ? 0.5 : +cfg.feeDiscount, rate: cfg.marginRate === '' || cfg.marginRate == null ? 0.065 : +cfg.marginRate,
+    px, days: cal.filter(d => d >= runStart), start: runStart, div: (t, d) => M.div[t] && M.div[t][d] ? M.div[t][d][0] : 0 };
+  const dAct = DL.ledger((user.fills || []).filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });
+  const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o')), dOpt);
+  const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
+  // 目前部位的停損參考：最近一次計畫的停損價，沒有就多單 −10%、空單 +10%
+  for (const o of dAct.open) {
+    const pl = Object.values(plansBy).filter(p => (p.items || []).some(x => x.t === o.t && x.act === 'open' && x.stop)).pop(), it = pl && pl.items.find(x => x.t === o.t && x.act === 'open');
+    o.stop = it && it.stop ? it.stop : o.avg * (o.dir === 'long' ? 0.9 : 1.1); o.close = px(o.t, last, 'c');
+    o.breach = o.close != null && (o.dir === 'long' ? o.close <= o.stop : o.close >= o.stop);
   }
   const acc = ACCOUNTS.map(a => {
     const r = R[a.k]; if (!r || !r.nav.length) return { ...a, nav: capital, ret: 0, dd: 0, mdd: 0, trades: [], fills: [], series: [], log: { costs: 0 } };
@@ -71,7 +90,8 @@ function build(data, now) {
   const X = fillFor(now);
   const dataReady = nextTdAfter(last) === X || (last === X);   // 收盤資料是否已涵蓋 X 的前一個交易日
   const dForX = decs.filter(d => d.fill === X);
-  const revealed = dForX.length > 0;
+  const planX = plansBy[X] || null, planXAll = plansAll.filter(p => p.fill === X);
+  const revealed = !!planX;
   const bSignal = armed && dataReady ? sig(R.B, last) : null;
   const cSignal = armed && dataReady ? sig(R.C, last) : null;
   function sig(r, sigDay) {
@@ -84,7 +104,7 @@ function build(data, now) {
     done: reviews.filter(r => r.signal === last && r.t === cSignal.t).pop() || null } : null;
 
   // 未填寫天數
-  const filled = new Set(decs.filter(d => d.original).map(d => d.fill));
+  const filled = new Set(Object.keys(plansBy));
   const tdays = started ? cal.filter(d => d >= runStart) : [];
   const missed = tdays.filter(d => !filled.has(d));
   let missStreak = 0; for (let k = tdays.length - 1; k >= 0 && !filled.has(tdays[k]); k--) missStreak++;
@@ -94,37 +114,26 @@ function build(data, now) {
   const quotes = {}; for (const t of TL.TICKERS) { const S = M.s[t], tr = S.trading, n = tr.length; quotes[t] = { close: S.native_c[tr[n - 1]], prev: S.native_c[tr[n - 2]], day: tr[n - 1] }; }
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
-    acc, R, decs, reviews, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {
-    const S = t => M.s[t], fwd = (t, day, base, k) => { const tr = S(t).trading, i = TL.bisectL(tr, day) + k; return i < tr.length ? S(t).native_c[tr[i]] / base - 1 : null; };
-    const D = R.D, orig = decs.filter(d => d.original), mod = decs.filter(d => !d.original);
-    const follow = d => {
-      if (!['buy', 'sell', 'sellall'].includes(d.act) || !d.t) return null;
-      const f = D.fills.find(x => x.day === d.fill && x.t === d.t && x.side === (d.act === 'buy' ? 'buy' : 'sell'));
-      const base = f ? f.price : (d.impPrice || (calSet.has(d.fill) ? S(d.t).native_o[d.fill] : null)); if (!base || !calSet.has(d.fill)) return { d, pend: true };
-      const sign = d.act === 'buy' ? 1 : -1, r = [1, 5, 20].map(k => fwd(d.t, d.fill, base, k));
-      return { d, filled: !!f, base, r, s20: r[2] == null ? null : sign * r[2] };
-    };
-    const fo = orig.map(follow).filter(Boolean), fm = mod.map(follow).filter(Boolean);
-    const byKey = (arr, keyf) => { const m = {}; for (const x of arr) for (const k of keyf(x)) { (m[k] = m[k] || { n: 0, s: 0, m: 0 }); m[k].n++; if (x.s20 != null) { m[k].s += x.s20; m[k].m++; } } return m; };
-    const reasons = byKey(fo, x => x.d.reasons && x.d.reasons.length ? x.d.reasons : ['（未選）']);
-    const conf = byKey(fo, x => [x.d.conf || '（未選）']);
-    const cnt = a => a.length;
-    const acts = { buy: cnt(orig.filter(d => d.act === 'buy')), sell: cnt(orig.filter(d => d.act === 'sell' || d.act === 'sellall')), hold: cnt(orig.filter(d => d.act === 'hold')), none: cnt(orig.filter(d => d.act === 'none')), modified: mod.length, missed: missed.length };
-    const chase = orig.filter(d => d.act === 'buy' && ((d.reasons || []).some(r => /追價|FOMO/.test(r)) || (d.impPrice && quotesPrev(d) && d.impPrice >= quotesPrev(d) * 1.03))).length;
-    function quotesPrev(d) { const tr = S(d.t).trading, i = TL.bisectL(tr, d.impDay || d.fill) - 1; return i >= 0 ? S(d.t).native_c[tr[i]] : null; }
-    const adds = D.fills.filter(f => f.add), addsLoss = adds.filter(f => f.add.atLoss).length;
-    const heavy = D.fills.filter(f => f.side === 'buy' && f.t !== '0053' && f.posPct > 0.25).length;
-    let noStop = 0, inLoss = false, curT = null;
-    for (const p of D.nav) { if (p[5] !== curT) { inLoss = false; curT = p[5]; } if (p[4] != null && p[4] <= -0.10) { if (!inLoss) noStop++; inLoss = true; } else if (p[4] == null || p[4] > -0.10) inLoss = false; }
-    // B 組買進、D 組同一成交日沒買 → 錯失買點
-    const bBuys = R.B.fills.filter(f => f.side === 'buy' && f.t !== '0053');
-    const missedBuys = bBuys.filter(f => !orig.some(d => d.fill === f.day && d.act === 'buy')).map(f => ({ day: f.day, t: f.t, r20: fwd(f.t, f.day, f.price, 20) }));
-    const sizing = D.trades.map(tr => ({ ...tr, std: tr.ret * 0.25 * tr.nav0, sizeEff: tr.pnl - tr.ret * 0.25 * tr.nav0 }));
-    return { acts, fo, fm, reasons, conf, chase, adds: adds.length, addsLoss, heavy, noStop, missedBuys, sizing,
-      costs: { B: R.B.log.costs, C: R.C.log.costs, D: R.D.log.costs }, cReview: R.C.cReview };
+    const orig = Object.values(plansBy), after = plansAll.filter(p => p.after);
+    const items = orig.flatMap(p => (p.items || []).map(it => ({ ...it, fill: p.fill, reasons: p.reasons, conf: p.conf, late: p.late })));
+    const acts = { open: items.filter(x => x.act === 'open' && x.dir === 'long').length, short: items.filter(x => x.act === 'open' && x.dir === 'short').length,
+      close: items.filter(x => x.act === 'close').length, hold: items.filter(x => x.act === 'hold').length, none: orig.filter(p => !(p.items || []).length).length,
+      modified: after.length, missed: missed.length, late: orig.filter(p => p.late).length };
+    const T = dAct.trades, wins = T.filter(x => x.pnl > 0), dts = T.filter(x => x.dayTrade);
+    const tstat = arr => ({ n: arr.length, win: arr.length ? arr.filter(x => x.pnl > 0).length / arr.length : null, avg: arr.length ? arr.reduce((s, x) => s + x.pnl, 0) / arr.length : null, sum: arr.reduce((s, x) => s + x.pnl, 0) });
+    // 盤中出場價 vs 當天收盤：多單賣得比收盤高＝止損有效／賣得比收盤低＝砍在低點（空單相反）
+    const exits = dAct.fills.filter(f => f.status === 'exit' && !f.blocked).map(f => { const c = px(f.t, f.date, 'c'); if (c == null) return null; const k = DL.KINDS[f.kind]; const better = k.side < 0 ? f.price - c : c - f.price; return { ...f, close: c, edge: better * f.shares }; }).filter(Boolean);
+    const unplanned = dAct.fills.filter(f => f.blocked).length;
+    const byReason = {};
+    for (const x of T) { const p = plansBy[x.d0], rs = p && p.reasons && p.reasons.length ? p.reasons : ['（未選）']; for (const r of rs) { const o = byReason[r] = byReason[r] || { n: 0, s: 0 }; o.n++; o.s += x.pnl; } }
+    return { acts, trades: tstat(T), long: tstat(T.filter(x => x.dir === 'long')), short: tstat(T.filter(x => x.dir === 'short')), dayTrade: tstat(dts),
+      exits, exitGood: exits.filter(x => x.edge > 0).length, exitBad: exits.filter(x => x.edge < 0).length, exitEdge: exits.reduce((s, x) => s + x.edge, 0),
+      gap: dAct.pnl - dPlan.pnl, maxInvested: dAct.maxInvested, unplanned, byReason, breaches: dAct.open.filter(o => o.breach).length,
+      costs: { B: R.B.log.costs, C: R.C.log.costs, D: dAct.fills.reduce((s, f) => s + (f.blocked ? 0 : f.fee + f.tax + f.sbl), 0) }, cReview: R.C.cReview };
   }
 }
 

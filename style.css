@@ -204,3 +204,9 @@ nav#tabs button { font-size: 12px; }
 .task.bad i { background: #d23a3a; border-color: #d23a3a; color: #fff; font-weight: 800; } .task.bad span { color: #b00000; font-weight: 700; }
 details.help { margin-top: 12px; } details.help table td { font-size: 13px; vertical-align: top; } details.help .muted { margin-top: 6px; }
 details.help table td, details.help table th { text-align: left; } details.help table td:first-child { white-space: nowrap; width: 34px; } details.help table td:last-child { width: 68px; }
+
+/* v1.1.0 D 組計畫、成交輸入 */
+.pitem { border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin: 8px 0; background: #f8fafd; }
+.grid-in { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; } .grid-in label { margin: 4px 0 0; font-size: 13px; } .grid-in input, .grid-in select { width: 100%; margin-top: 2px; }
+label.chk { display: flex; align-items: center; gap: 6px; } label.chk input { width: auto; }
+tr.dim td { opacity: .55; } .btn[disabled] { opacity: .35; }
