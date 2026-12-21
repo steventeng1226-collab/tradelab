@@ -1,8 +1,9 @@
-/* TradeLab 模型 v1.1.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.2.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
 const DL = (typeof module !== 'undefined' && module.exports) ? require('./dlab.js') : root.DL;
+const TLA = (typeof module !== 'undefined' && module.exports) ? require('./analysis.js') : root.TLA;
 const { Market, simulate, diagnose, segStats, ddiff, addDays, STOCKS, NAMES, LOT } = TL;
 
 const REASONS_BY = {   // v1.0.6：依動作分開的快速選項（可複選）
@@ -68,6 +69,14 @@ function build(data, now) {
     const x = hl[t][d]; if (!x || x[0] == null) return null; const f = S.native_c[d] / S.adj_c[d]; return (k === 'h' ? x[0] : x[1]) * f; };
   const dOpt = { disc: cfg.feeDiscount === '' || cfg.feeDiscount == null ? 0.5 : +cfg.feeDiscount, rate: cfg.marginRate === '' || cfg.marginRate == null ? 0.065 : +cfg.marginRate,
     px, days: cal.filter(d => d >= runStart), start: runStart, div: (t, d) => M.div[t] && M.div[t][d] ? M.div[t][d][0] : 0 };
+  // ---------- v1.2.0 分析用：前一日收盤（依除權事件調整）、漲跌停標記、下一交易日 ----------
+  const cIdx = Object.fromEntries(cal.map((d, i) => [d, i]));
+  const prevTd = d => { const i = cIdx[d]; return i > 0 ? cal[i - 1] : null; }, nextTd = d => { const i = cIdx[d]; return i != null && i < cal.length - 1 ? cal[i + 1] : null; };
+  const ref = (t, d) => { const p = prevTd(d), S = M.s[t]; if (!p || !S || !(S.vol[p] > 0)) return null; return S.native_c[p] / S.factorBetween(p, d); };
+  const limitOn = (t, d) => TLA.limitFlag(px(t, d, 'c'), ref(t, d));
+  const limitPrev = (t, d) => { const p = d && prevTd(d); return p ? limitOn(t, p) : null; };
+  const actx = { px, ref, next: nextTd, limitPrev };
+  const limitLast = Object.fromEntries(TL.TICKERS.filter(t => t !== '0053').map(t => [t, limitOn(t, last)]));
   const dAct = DL.ledger((user.fills || []).filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });
   const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o')), dOpt);
   const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
@@ -114,6 +123,7 @@ function build(data, now) {
   const quotes = {}; for (const t of TL.TICKERS) { const S = M.s[t], tr = S.trading, n = tr.length; quotes[t] = { close: S.native_c[tr[n - 1]], prev: S.native_c[tr[n - 2]], day: tr[n - 1] }; }
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
+    actx, limitLast, holders: TLA.holders(user.holders || []),
     acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
@@ -133,6 +143,7 @@ function build(data, now) {
     return { acts, trades: tstat(T), long: tstat(T.filter(x => x.dir === 'long')), short: tstat(T.filter(x => x.dir === 'short')), dayTrade: tstat(dts),
       exits, exitGood: exits.filter(x => x.edge > 0).length, exitBad: exits.filter(x => x.edge < 0).length, exitEdge: exits.reduce((s, x) => s + x.edge, 0),
       gap: dAct.pnl - dPlan.pnl, maxInvested: dAct.maxInvested, unplanned, byReason, breaches: dAct.open.filter(o => o.breach).length,
+      limitExits: TLA.limitExits(dAct.fills, cal.filter(d => d >= runStart), actx),
       costs: { B: R.B.log.costs, C: R.C.log.costs, D: dAct.fills.reduce((s, f) => s + (f.blocked ? 0 : f.fee + f.tax + f.sbl), 0) }, cReview: R.C.cReview };
   }
 }

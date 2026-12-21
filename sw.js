@@ -1,6 +1,6 @@
-// TradeLab service worker v1.1.0：程式檔「網路優先」（上線就拿最新版），離線才用快取；資料一律走網路
-const CACHE = 'tradelab-1.1.0', KEEP = [CACHE, 'tradelab-data'];
-const FILES = ['./', 'index.html', 'style.css', 'engine.js', 'dlab.js', 'model.js', 'stats.js', 'app.js', 'ref.json', 'manifest.json', 'icon.svg'];
+// TradeLab service worker v1.2.0：程式檔「網路優先」（上線就拿最新版），離線才用快取；資料一律走網路
+const CACHE = 'tradelab-1.2.0', KEEP = [CACHE, 'tradelab-data'];
+const FILES = ['./', 'index.html', 'style.css', 'engine.js', 'dlab.js', 'analysis.js', 'model.js', 'stats.js', 'app.js', 'ref.json', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => !KEEP.includes(k)).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {

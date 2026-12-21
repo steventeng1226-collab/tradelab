@@ -210,3 +210,9 @@ details.help table td, details.help table th { text-align: left; } details.help 
 .grid-in { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; } .grid-in label { margin: 4px 0 0; font-size: 13px; } .grid-in input, .grid-in select { width: 100%; margin-top: 2px; }
 label.chk { display: flex; align-items: center; gap: 6px; } label.chk input { width: auto; }
 tr.dim td { opacity: .55; } .btn[disabled] { opacity: .35; }
+
+/* v1.2.0 漲跌停、大戶、分析 */
+.lim { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 800; color: #fff; vertical-align: 1px; }
+.lim.up { background: #d23a3a; } .lim.dn { background: #1b8a4b; }
+.limnote { margin-top: 6px; padding: 6px 8px; border-radius: 8px; font-size: 13px; line-height: 1.5; } .limnote.up { background: #fdecec; } .limnote.dn { background: #e8f5ee; }
+.task.info i { background: #1f5fbf; border-color: #1f5fbf; color: #fff; font-style: normal; font-weight: 800; }
