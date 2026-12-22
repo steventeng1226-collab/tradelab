@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.3.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.4.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -16,7 +16,7 @@ REASONS_BY.close = REASONS_BY.sell; REASONS_BY.sellall = REASONS_BY.sell; REASON
 // v1.2.1：D 組理由分三組（可複選）；舊紀錄的理由文字照樣保留、照樣統計
 const REASON_GROUPS = [
   { k: 'up', label: '有利因素（可能會漲）', list: ['美股／費半大漲', '日系被動元件大漲', '台指期夜盤大漲', '連續大漲3天以上（追強勢）', '連續大跌3天以上（超跌反彈）', '估值偏低'] },
-  { k: 'down', label: '不利因素（可能會跌）', list: ['美股／費半大跌', '日系被動元件大跌', '台指期夜盤大跌', '連續大漲3天以上（過熱）', '估值偏高'] },
+  { k: 'down', label: '不利因素（可能會跌）', list: ['美股／費半大跌', '日系被動元件大跌', '台指期夜盤大跌', '連續大漲3天以上（過熱）', '前一天最弱勢', '估值偏高'] },
   { k: 'stay', label: '不動／出場', list: ['等待訊號', '看不清方向', '照計畫持有', '停損／停利', '其他'] }];
 const reasonSide = r => { for (const g of REASON_GROUPS) if (g.list.includes(r)) return g.k; return ''; };
 // 方向檢查：做多卻只勾不利、放空卻只勾有利 → 提醒（不擋）
@@ -29,6 +29,7 @@ function reasonWarn(items, reasons) {
   }
   return [...new Set(w)];
 }
+const INVAL = { short: ['站回昨收', '碰到停損價', '大盤翻紅', '創當天新高'], long: ['跌破昨收', '碰到停損價', '大盤翻黑', '創當天新低'] };   // v1.4.0 理由失效條件
 const REASONS = [...new Set([].concat(REASONS_BY.buy, REASONS_BY.sell, REASONS_BY.hold, ...REASON_GROUPS.map(g => g.list)))];
 const ACCOUNTS = [
   { k: 'A', name: 'A　全部 0053' }, { k: 'Ap', name: "A'　50% 0053" }, { k: 'B', name: 'B　固定紀律' },
@@ -103,6 +104,9 @@ function build(data, now) {
   const dAll = DL.ledger(fAll, { ...dOpt, start: null, days: f0 ? cal.filter(d => d >= f0) : [] });
   const lim = TLX.limitNow(cfg, today), lossBase = TLX.merge(user.past, TLX.fromLedger(dAll, NAMES)), lastFillDay = fAll.length ? fAll.map(f => f.date).sort().pop() : null;
   const loss = { ready: Array.isArray(user.past), base: lossBase, lim, all: dAll, lastDay: lastFillDay, ref, rows: barsOf => TLX.enrich(lossBase, barsOf, ref, lim.limit), risk: barsOf => lastFillDay ? TLX.dayRisk(dAll, lastFillDay, barsOf, ref, lim.limit) : null };
+  // v1.4.0 缺股價的日子（起跑後）、昨天三檔最弱
+  const missing = []; for (const t of TL.TICKERS) for (const d of cal) if (d >= runStart && !(M.s[t].vol[d] > 0)) missing.push({ t, d });
+  const weak = STOCKS.map(t => ({ t, chg: px(t, last, 'c') / ref(t, last) - 1 })).filter(x => isFinite(x.chg)).sort((a, b) => a.chg - b.chg), weakest = weak.length === STOCKS.length ? weak[0] : null;
   const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
   // 目前部位的停損參考：最近一次計畫的停損價，沒有就多單 −10%、空單 +10%
   for (const o of dAct.open) {
@@ -148,7 +152,7 @@ function build(data, now) {
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
     actx, limitLast, holders: TLA.holders(user.holders || []),
-    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, loss, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, loss, missing, weakest, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {
@@ -178,6 +182,6 @@ function build(data, now) {
   }
 }
 
-const api = { build, nowTW, nowVN, REASONS, REASONS_BY, REASON_GROUPS, reasonSide, reasonWarn, ACCOUNTS };
+const api = { build, nowTW, nowVN, REASONS, REASONS_BY, REASON_GROUPS, INVAL, reasonSide, reasonWarn, ACCOUNTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLM = api;
 })(this);

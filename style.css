@@ -254,3 +254,9 @@ tr.viol td { background: #fdecea; }
 .loss-hero .lh4 { margin: 6px 0; padding: 6px 10px; border-radius: 8px; background: var(--red); color: #fff; font-weight: 800; font-size: 16px; }
 .gate { border: 2px solid var(--red); border-radius: 10px; padding: 8px 10px; margin: 8px 0; background: #fff; }
 .gr { display: flex; justify-content: space-between; font-size: 15px; } .gr b, .gate > b { color: var(--red); } .gt { border-top: 1px solid #ccc; font-weight: 800; }
+/* v1.4.0 */
+.hrow2 { border-top: 1px solid var(--line); padding: 10px 0; }
+.hl { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.hl > b { font-size: 17px; } .hv { font-size: 26px; font-weight: 800; }
+.htag { font-size: 13px; font-weight: 800; border-radius: 6px; padding: 2px 8px; } .htag.w { background: #fff1cc; color: #7a4b00; } .htag.g { background: #e4ecff; color: #1f3f8f; }
+.hchart { width: 100%; height: auto; display: block; margin: 4px 0; }

@@ -106,6 +106,15 @@ function sizing({ dir, entry, stop, limit, lots, disc, extreme }) {
   const one = per(stop), max = Math.floor(limit / one);
   return { perLot: one, max, loss: one * lots, over: one * lots > limit, extremeLoss: extreme ? per(extreme) * lots : null };
 }
-const api = { path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
+// 理由失效檢查：昨收、停損價這兩種可以用 5 分 K 自動檢查（看每根 K 的收盤價，從進場那根的下一根開始）
+function invalCheck({ dir, inval, stop, bars, ref, entry, exits }) {
+  const level = /昨收/.test(inval || '') ? ref : /停損/.test(inval || '') ? stop : null;
+  if (!level || !entry || !bars || bars.length < 6) return null;
+  const e = hm(entry), i0 = bars.findIndex((b, i) => e >= b[0] && (i + 1 >= bars.length || e < bars[i + 1][0]));
+  const hit = bars.slice(Math.max(0, i0) + 1).find(b => dir === 'short' ? b[4] > level : b[4] < level), end = (exits || []).map(hm).sort().pop() || null;
+  if (!hit) return { level, at: null, end };
+  return { level, at: hit[0], end, late: end ? Math.max(0, mins(end) - mins(hit[0])) : null };
+}
+const api = { invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLX = api;
 })(this);

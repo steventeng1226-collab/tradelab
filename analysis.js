@@ -97,9 +97,11 @@ function holders(rows) {
     const L = a[a.length - 1], P = a[Math.max(0, a.length - 5)], W = a[a.length - 2] || null;
     const d400 = L.p400 - P.p400, d1000 = L.p1000 - P.p1000, dPeople = L.people - P.people;
     return { t, date: L.date, from: P.date, weeks: a.length, p400: L.p400, p1000: L.p1000, people: L.people, d400, d1000, dPeople,
-      w400: W ? L.p400 - W.p400 : null, wPeople: W ? L.people - W.people : null, spread: a.length > 1 && d400 < 0 && dPeople > 0, series: a.slice(-8) };
+      w400: W ? L.p400 - W.p400 : null, wPeople: W ? L.people - W.people : null, spread: a.length > 1 && d400 < 0 && dPeople > 0, series: a.slice(-52) };
   });
 }
-const api = { LIMIT_STATS, limUp, limDn, limitFlag, bucket, dayType, entries, timeStats, limitExits, holders, BUCKETS };
+// v1.4.0 前一天三檔中最弱、當天大盤又開低：開盤放空、收盤回補（2018/1～2026/12/18，已扣手續費 5 折和當沖稅，未含滑價）[次數, 勝率, 平均]
+const WEAK_STATS = { '2327': [289, 0.488, -0.0003], '2492': [310, 0.506, 0.0005], '3026': [284, 0.426, -0.0023] };
+const api = { WEAK_STATS, LIMIT_STATS, limUp, limDn, limitFlag, bucket, dayType, entries, timeStats, limitExits, holders, BUCKETS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLA = api;
 })(this);
