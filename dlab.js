@@ -1,4 +1,4 @@
-/* TradeLab D 組計算 v1.2.2（v1.2.1 加：截圖讀出的資料整理；v1.2.2：計畫外成交照實入帳＋標違規、人性成本拆解）：開盤前計畫線 vs 真實成交線（前端與 GAS 共用，不碰畫面，node 可測）
+/* TradeLab D 組計算 v1.3.0（v1.3.0：截圖缺股名／買賣別時用書號補、同單同價合併；v1.2.1 加：截圖讀出的資料整理；v1.2.2：計畫外成交照實入帳＋標違規、人性成本拆解）：開盤前計畫線 vs 真實成交線（前端與 GAS 共用，不碰畫面，node 可測）
  * - 真實成交：每筆照券商成交回報輸入（日期、時間、標的、交易別、價格、股數），費用照 Config（手續費折扣、融資利率）
  * - 計畫線：開盤前計畫的上限張數，全部用開盤價成交；計畫寫「出場」才在那天開盤出場
  * - 平均成本法（同券商「持有成本」）；當沖：同日同檔買賣相抵的股數，賣方證交稅 0.3% → 0.15%
@@ -229,36 +229,65 @@ function ocrDate(v, today) {
 function ocrTime(v) { const m = String(v || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? m[1].padStart(2, '0') + ':' + m[2] + ':' + (m[3] || '00') : ''; }
 const num = v => { if (v === null || v === undefined || v === '') return null; const x = +String(v).replace(/[,，\s元股]/g, ''); return isFinite(x) ? x : null; };
 function ocrNormalize(records, today) {
-  const fills = [], recons = [], skipped = [], groups = {};
-  (records || []).forEach((r, i) => {
-    const type = String(r.type || '').toLowerCase(), t = ocrTicker(r), date = ocrDate(r.date, today), label = (r.name || r.code || '?') + ' ' + (r.side || '');
-    if (!t) return skipped.push({ i, why: '不是這 4 檔：' + label });
-    if (type === 'pnl') {
-      const pnl = num(r.pnl);
-      if (pnl === null || !date) return skipped.push({ i, why: '損益明細缺日期或損益：' + label });
-      return recons.push({ date, t, broker: pnl, fee: num(r.fee), tax: num(r.tax), kind: ocrKind(r.side), price: num(r.price), shares: num(r.filled != null ? r.filled : r.shares), orderNo: String(r.orderNo || '') });
-    }
-    const filled = num(r.filled != null ? r.filled : r.shares) || 0;
-    if (/失敗|刪單|取消|已刪|未成交/.test(String(r.status || '')) && !filled) return skipped.push({ i, why: '委託失敗或未成交：' + label });
-    if (!filled) return skipped.push({ i, why: '成交 0：' + label });
-    const key = r.orderNo ? t + '|' + r.orderNo : 'x' + i;
-    (groups[key] = groups[key] || { order: [], fill: [] })[type === 'order' ? 'order' : 'fill'].push({ r, t, date, filled });
-  });
-  for (const key of Object.keys(groups)) {
-    const g = groups[key], ord = g.order[0], base = g.fill.length ? g.fill : g.order.slice(0, 1);
-    for (const x of base) {
-      const r = x.r, o = ord && ord.r, notes = [];
-      const time = ocrTime(r.time) || (o ? ocrTime(o.time) : '');
-      const price = num(r.fillPrice) || num(r.price) || (o ? num(o.fillPrice) : null);
-      const kind = ocrKind(r.side) || (o ? ocrKind(o.side) : '');
-      if (!time) notes.push('缺成交時間，請補上');
-      if (!g.fill.length && !num(r.fillPrice)) notes.push('只有委託圖，價格是委託價，請核對成交價');
-      if (!kind) notes.push('看不出買或賣，請選交易別');
-      const oTime = o ? ocrTime(o.time) : '';
-      fills.push({ date: x.date || (ord && ord.date) || '', time, t: x.t, kind, price, shares: x.filled, orderNo: String(r.orderNo || ''),
-        orderTime: oTime, orderPrice: o ? num(o.price) : null, note: notes.join('；') });
-    }
+  const recons = [], skipped = [], groups = {}, seenPnl = {}, byNo = {}, byDay = {};
+  const no = r => String(r.orderNo || '').trim(), blank = r => !String(r.name || '').trim() && !String(r.code || '').replace(/\D/g, '');
+  const R = (records || []).map((r, i) => ({ r, i, type: String(r.type || '').toLowerCase(), t: ocrTicker(r), date: ocrDate(r.date, today) }));
+  // 損益明細先處理：對帳用，也拿來補委託圖缺的股名、買賣別（用委託書號對）
+  for (const x of R) {
+    if (x.type !== 'pnl') continue;
+    const r = x.r, label = (r.name || r.code || '?') + ' ' + (r.side || ''), pnl = num(r.pnl), sh = num(r.filled != null ? r.filled : r.shares);
+    if (!x.t) { skipped.push({ i: x.i, why: '不是這 4 檔：' + label }); continue; }
+    if (pnl === null || !x.date) { skipped.push({ i: x.i, why: '損益明細缺日期或損益：' + label }); continue; }
+    if (no(r)) { const k = [x.date, x.t, no(r), pnl, sh].join('|'); if (seenPnl[k]) { skipped.push({ i: x.i, why: '同一張損益明細重複：書號 ' + no(r) }); continue; } seenPnl[k] = 1; byNo[x.date + '|' + no(r)] = { t: x.t, kind: ocrKind(r.side) }; }
+    const d = byDay[x.date] = byDay[x.date] || { t: {}, sell: 0, buy: 0 }; d.t[x.t] = 1; if (ocrKind(r.side) === '現賣') d.sell += sh || 0; else d.buy++;
+    recons.push({ date: x.date, t: x.t, broker: pnl, fee: num(r.fee), tax: num(r.tax), kind: ocrKind(r.side), price: num(r.price), shares: sh, orderNo: no(r) });
   }
+  for (const x of R) {
+    if (x.type === 'pnl') continue;
+    const r = x.r, label = (r.name || r.code || (no(r) ? '書號 ' + no(r) : '?')) + ' ' + (r.side || '');
+    if (!x.t && !blank(r)) { skipped.push({ i: x.i, why: '不是這 4 檔：' + label }); continue; }
+    const filled = num(r.filled != null ? r.filled : r.shares) || 0, bad = /失敗|刪單|取消|已刪|未成交/.test(String(r.status || ''));
+    const key = no(r) ? (x.date || '') + '|' + no(r) : 'x' + x.i, g = groups[key] = groups[key] || { order: [], fill: [], zero: [] };
+    if (x.type === 'order') { x.filled = filled; if (bad && !filled) g.zero.push([x, '委託失敗或未成交：' + label]); else g.order.push(x); }
+    else if (!filled) g.zero.push([x, (bad ? '委託失敗或未成交：' : '成交 0：') + label]);
+    else { x.filled = filled; g.fill.push(x); }
+  }
+  let fills = [];
+  for (const key of Object.keys(groups)) {
+    const g = groups[key], ord = g.order[0], o = ord && ord.r, base = g.fill.length ? g.fill : g.order.slice(0, 1).filter(x => x.filled > 0);
+    g.zero.forEach(z => skipped.push({ i: z[0].i, why: z[1] }));
+    if (!base.length) { g.order.forEach(x => skipped.push({ i: x.i, why: '成交 0：' + (x.r.name || (no(x.r) ? '書號 ' + no(x.r) : '?')) })); continue; }
+    const known = byNo[key] || {}, merged = [];
+    for (const x of base) {
+      const r = x.r, t = x.t || (ord && ord.t) || known.t || '', kind = ocrKind(r.side) || (o ? ocrKind(o.side) : '') || known.kind || '';
+      const price = num(r.fillPrice) || num(r.price) || (o ? num(o.fillPrice) : null), time = ocrTime(r.time) || (o ? ocrTime(o.time) : '');
+      const color = String(r.color || (o && o.color) || '').toLowerCase(), same = no(r) && merged.find(m => m.price === price && m.t === t && m.kind === kind);
+      if (same) { same.shares += x.filled; same.parts++; if (time && time < same.time) same.time = time; continue; }   // 同一張委託、同價格分筆成交：合併成一筆，手續費才會和券商一致
+      merged.push({ date: x.date || (ord && ord.date) || '', time, t, kind, price, shares: x.filled, parts: 1, color, orderNo: no(r), orderTime: o ? ocrTime(o.time) : '', orderPrice: o ? num(o.price) : null, notes: [] });
+    }
+    const tot = merged.reduce((s, m) => s + m.shares, 0), qty = o ? num(o.qty) : null;
+    for (const m of merged) {
+      if (!m.time) m.notes.push('缺成交時間，請補上');
+      if (!g.fill.length && !num(base[0].r.fillPrice)) m.notes.push('只有委託圖，價格是委託價，請核對成交價');
+      if (qty && tot > qty) m.notes.push('成交合計比委託多，可能重複讀到同一張圖');
+      if (m.parts > 1) m.info = m.parts + ' 筆同價成交已合併';
+    }
+    fills = fills.concat(merged);
+  }
+  // 書號對不到時的推測（一定標示，請你確認）：當天損益明細只有一檔 → 就是那一檔；買賣別看「已成交」文字顏色，或看當天賣出、買回股數是否相等
+  for (const m of fills) {
+    const d = byDay[m.date];
+    if (!m.t && d && Object.keys(d.t).length === 1) { m.t = Object.keys(d.t)[0]; m.notes.push('股票是推測的，請確認'); }
+    if (!m.t) m.notes.push('圖上沒有股票名稱，請選標的');
+  }
+  for (const m of fills) {
+    if (m.kind) continue;
+    const d = byDay[m.date], same = fills.filter(x => x.date === m.date && x.t === m.t), left = same.filter(x => !x.kind || x.guess), sum = left.reduce((s, x) => s + x.shares, 0);
+    if (d && m.t && !d.buy && d.sell && sum === d.sell && m.color !== 'green') { m.kind = '現買'; m.guess = true; }
+    else if (m.color === 'red') { m.kind = '現買'; m.guess = true; } else if (m.color === 'green') { m.kind = '現賣'; m.guess = true; }
+    m.notes.push(m.kind ? '買賣別是推測的，請確認' : '看不出買或賣，請選交易別');
+  }
+  fills = fills.map(m => { const { notes, parts, color, guess, ...f } = m; return { ...f, info: m.info || '', note: notes.join('；') }; });
   fills.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   // 同日同檔的損益明細加總成一筆對帳（券商一張賣單可能分好幾筆沖抵）
   const rb = {};
