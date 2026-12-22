@@ -286,3 +286,13 @@ tr.viol td { background: #fdecea; }
 .kprob { display: block; color: #0040b0; font-weight: 800; font-size: 16px; } .kr { display: grid; grid-template-columns: 60px 1fr; gap: 6px; font-size: 15px; padding: 3px 0; } .kr > span { color: #555; font-weight: 700; }
 #modal textarea { width: 100%; box-sizing: border-box; font-size: 16px; }
 .kno { color: #555; font-size: 13px; font-weight: 800; }
+
+/* v1.8.0 今日流程 */
+.flow { border: 2px solid #14294d; } .flow .ch b { font-size: 18px; } .fp { font-weight: 900; font-size: 17px; color: #14294d; }
+.fs { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0; padding: 4px 6px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: #1d2433; cursor: pointer; }
+.fs i { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #8b93a3; font-style: normal; font-weight: 900; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.fs .ft { flex: 1; min-width: 0; } .fs .ft b { font-size: 16px; } .fs small { display: block; font-size: 13.5px; color: #444; } .fs em { font-style: normal; font-size: 13.5px; color: #444; white-space: nowrap; }
+.fs.done i { background: #1b8a4b; border-color: #1b8a4b; color: #fff; } .fs.done b { color: #1b5e38; }
+.fs.now { background: #14294d; color: #fff; border-radius: 12px; border: 0; padding: 12px; margin: 6px 0; } .fs.now i { background: #ffd54a; border-color: #ffd54a; color: #14294d; } .fs.now .ft b { font-size: 21px; } .fs.now small { color: #fff; font-size: 15px; } .fs.now em { color: #14294d; background: #ffd54a; border-radius: 8px; padding: 6px 10px; font-weight: 800; font-size: 15px; } .fs.now + .fs { border-top: 0; }
+.fs.skip b, .fs.skip em, .fs.skip small { color: #6b7280; font-weight: 500; } .fs.miss i { background: var(--red); border-color: var(--red); color: #fff; } .fs.miss b, .fs.miss small { color: var(--red); }
+.fend { background: #e3f4ec; color: #085041; font-weight: 800; border-radius: 10px; padding: 8px 12px; margin: 8px 0; } .fl2 { display: flex; gap: 6px; margin-top: 8px; } .fl2 .btn { flex: 1; margin: 0; }

@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.7.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.8.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -209,6 +209,24 @@ function build(data, now) {
   }
 }
 
-const api = { build, nowTW, nowVN, REASONS, REASONS_BY, REASON_GROUPS, INVAL, reasonSide, reasonWarn, ACCOUNTS };
+/* v1.8.0 今日流程：每一步的狀態
+ * done 做完｜now 現在該做｜later 還沒到｜skip 今天不用｜miss 漏掉了；f：{ mk: 看過市場頁的日期, no: 按「今天沒成交」的日期 } */
+function flow(m, f) {
+  const D = m.isTd(m.today) ? m.today : m.fillFor(m.today + 'T23:59:00'), pre = m.today < D || m.hm < '09:00', shut = m.today === D && m.hm > '13:30', early = !pre && m.hm < '09:30', p = m.plansBy[D], act = p && (p.items || []).some(x => x.act === 'open' || x.act === 'close');
+  const F = m.dAct.fills.filter(x => x.date === D && !x.blocked), C = m.checks.filter(c => c.date === D && c.st !== 'none'), wait = C.filter(c => !c.st), quiet = !F.length && !C.length && ((p && !act) || f.no === D);
+  const ex = [...new Set(F.filter(x => x.status === 'exit').map(x => x.t))], rc = ex.map(t => m.recons.filter(r => r.date === D && r.t === t).pop()), S = [], add = (k, st, note) => S.push({ k, st, note: note || '' });
+  add('market', f.mk === D || !pre ? 'done' : 'now');
+  add('plan', p ? 'done' : pre ? 'now' : 'miss', p ? (p.late ? '補登' : act ? '已送出' : '今天不交易') : pre ? '' : '忘了填，按這裡補登');
+  const nr = D === m.X ? m.cNeedReview : null, nd = nr && nr.done && (nr.done.s2At || !nr.done.envAt); add('ai', D !== m.X ? 'skip' : !m.revealed ? 'later' : nr && !nd ? 'now' : 'skip', nr && nd ? '審查完成' : D === m.X && !m.revealed ? '送出計畫後才知道' : nr ? '' : '今天沒有訊號'); if (nr && nd) S[2].st = 'done';
+  add('calc', C.length ? 'done' : quiet ? 'skip' : pre ? 'later' : F.length ? 'miss' : shut ? 'skip' : early ? 'later' : 'now', C.length ? `記下 ${C.length} 筆` : F.length ? '有成交，但沒有先算' : '');
+  add('cond', wait.length ? 'now' : C.length ? 'done' : quiet || shut || F.length ? 'skip' : 'later', wait.length ? `還有 ${wait.length} 筆沒掛` : C.length ? '都掛好了' : '');
+  add('fill', F.length ? 'done' : quiet ? 'skip' : shut ? 'now' : 'later', F.length ? `${F.length} 筆` : '');
+  add('recon', quiet ? 'skip' : F.length && !ex.length ? 'skip' : ex.length && rc.every(r => r && r.ok) ? 'done' : F.length && shut ? 'now' : 'later', F.length && !ex.length ? '沒有賣出結算，不用對' : rc.some(r => r && !r.ok) ? '金額對不起來，請檢查' : '');
+  // 只留一個「現在」：還沒掛的條件單最優先，其他照順序
+  const nows = S.filter(x => x.st === 'now'), cur = nows.find(x => x.k === 'cond') || nows[0] || null; nows.forEach(x => { if (x !== cur) x.st = 'todo'; });
+  const todo = S.filter(x => x.st !== 'skip' && x.k !== 'market' && x.k !== 'ai'), done = todo.filter(x => x.st === 'done').length;
+  return { D, pre, early, shut, quiet, steps: S, cur: cur && cur.k, done, total: todo.length, end: !cur && !S.some(x => x.st === 'miss') && (quiet || shut), upd: m.last >= D };
+}
+const api = { flow, build, nowTW, nowVN, REASONS, REASONS_BY, REASON_GROUPS, INVAL, reasonSide, reasonWarn, ACCOUNTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLM = api;
 })(this);
