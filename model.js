@@ -1,9 +1,10 @@
-/* TradeLab 模型 v1.4.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.7.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
 const DL = (typeof module !== 'undefined' && module.exports) ? require('./dlab.js') : root.DL;
 const TLX = (typeof module !== 'undefined' && module.exports) ? require('./loss.js') : root.TLX;
+const TLH = (typeof module !== 'undefined' && module.exports) ? require('./hist.js') : root.TLH;
 const TLA = (typeof module !== 'undefined' && module.exports) ? require('./analysis.js') : root.TLA;
 const { Market, simulate, diagnose, segStats, ddiff, addDays, STOCKS, NAMES, LOT } = TL;
 
@@ -99,6 +100,16 @@ function build(data, now) {
   const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o')), dOpt);
   const dFillsRun = (user.fills || []).filter(f => f.date >= runStart);
   const human = DL.humanCost(dFillsRun, { ...dOpt, plans: plansBy }, dPlan);   // v1.2.2 人性成本拆解
+  // ---------- v1.5.0 歷史區：券商對帳單 ----------
+  const stmtReady = Array.isArray(user.stmt), stRows = (user.stmt || []).map(TLH.row), sFrom = stRows.length ? stRows[0].d : null, sTo = stRows.length ? stRows[stRows.length - 1].d : null;
+  const hist = stRows.length ? TLH.build(stRows, user.past, (user.stmtCalc || {}).dirs, cal.filter(d => d >= sFrom && d <= sTo)) : null;
+  if (hist) {
+    const P = TLH.positions(hist.rows, user.fills, hist.to); let stops = {}; try { stops = JSON.parse(cfg.stops || '{}'); } catch (e) {}
+    hist.pos = P.list.map(o => { const c = px(o.t, last, 'c'), ck = (user.checks || []).filter(x => x.st !== 'none' && x.t === o.t && x.dir === o.dir && x.mode === 'over' && x.date > hist.to && (x.acct === '融資') === (o.a === '融資')).pop(), s = stops[o.t + '|' + o.a] || (ck ? { p: ck.stop, at: ck.date } : null); return { ...o, k: o.t + '|' + o.a, close: c, un: TLH.unreal(o, c, dOpt.disc), stop: s ? +s.p : null, stopAt: s ? s.at : null, hit: s && c != null ? (o.dir === 'long' ? c <= +s.p : c >= +s.p) : false }; });
+    hist.later = P.later; hist.un = hist.pos.every(o => o.un != null) ? hist.pos.reduce((a, o) => a + o.un, 0) : null; hist.net = hist.un == null ? null : hist.total + hist.un; hist.stop = (user.stmtCalc || {}).stop || null;
+    hist.cmp = TLH.compare(hist, (user.stmtCalc || {}).disc, t => px(t, last, 'c'), dOpt.disc, last);   // v1.6.0 守紀律 vs 實際
+    for (const x of user.past || []) { const v = hist.dayT(x.date + '|' + x.t); if (x.est && v != null && Math.abs(v - x.pnl) <= 2) x.est = false; }   // 對帳單已證實的估算值，不再標「約」
+  }
   // ---------- v1.3.0 先賣後買總表：跨試跑與正式期，全部成交一起算 ----------
   const fAll = (user.fills || []).filter(f => !f.void), f0 = fAll.length ? fAll.map(f => f.date).sort()[0] : null;
   const dAll = DL.ledger(fAll, { ...dOpt, start: null, days: f0 ? cal.filter(d => d >= f0) : [] });
@@ -107,11 +118,25 @@ function build(data, now) {
   // v1.4.0 缺股價的日子（起跑後）、昨天三檔最弱
   const missing = []; for (const t of TL.TICKERS) for (const d of cal) if (d >= runStart && !(M.s[t].vol[d] > 0)) missing.push({ t, d });
   const weak = STOCKS.map(t => ({ t, chg: px(t, last, 'c') / ref(t, last) - 1 })).filter(x => isFinite(x.chg)).sort((a, b) => a.chg - b.chg), weakest = weak.length === STOCKS.length ? weak[0] : null;
+  // v1.6.0 下單前紀錄；當沖／留倉選定後不能改：計畫（或第一次記下的）選當沖，收盤還沒平 → 違規
+  const checks = user.checks || [], checkReady = Array.isArray(user.checks), modeOf = {}, modeBad = [];
+  Object.keys(plansBy).forEach(d => (plansBy[d].items || []).forEach(x => { if (x.act === 'open' && x.mode) modeOf[[d, x.t, x.dir]] = x.mode; }));
+  checks.filter(c => c.st !== 'none').forEach(c => { const k = [c.date, c.t, c.dir]; if (!modeOf[k]) modeOf[k] = c.mode; else if (modeOf[k] !== c.mode) modeBad.push({ date: c.date, t: c.t, why: `原本選${modeOf[k] === 'day' ? '當沖' : '留倉'}，後來改成${c.mode === 'day' ? '當沖' : '留倉'}` }); });
+  Object.keys(modeOf).forEach(k => { const [d, t, dir] = k.split(','); if (modeOf[k] !== 'day' || d > last || d < runStart) return; let n = 0; dAct.fills.forEach(f => { if (f.date !== d || f.t !== t || f.blocked) return; const s = DL.KINDS[f.kind].side * (dir === 'short' ? -1 : 1); n += f.status === 'exit' ? (s < 0 ? -f.shares : 0) : (s > 0 ? +f.shares : 0); }); if (n > 0) modeBad.push({ date: d, t, why: `選當沖，收盤還有 ${n / 1000} 張沒平掉` }); });
+  // 收盤後（13:30 後）算的是下一個交易日；已記下、還沒結束的其他單也要佔用當天額度
+  const orderDay = isTd(today) && hm <= '13:30' ? today : nextTdAfter(today), held = (t, dir) => dAct.open.some(o => o.t === t && o.dir === dir), doneOn = (t, d) => dAll.fills.some(f => f.date === d && f.t === t && !f.blocked);
+  const reserved = checks.filter(c => c.st !== 'none' && c.date === orderDay && !held(c.t, c.dir) && !doneOn(c.t, c.date)).reduce((a, c) => { const z = TLX.sizing({ dir: c.dir, entry: c.entry, stop: c.stop, limit: 1, lots: c.lots, disc: dOpt.disc, mode: c.mode, etf: c.t === '0053' }); return a + (z && !z.bad ? z.loss : 0); }, 0);
+  const todayPnl = dAll.fills.filter(f => f.date === orderDay && !f.blocked).reduce((a, f) => a + (f.realized || 0), 0), busy = (() => { try { const b = JSON.parse(cfg.busy || 'null'); return b && b.date === orderDay ? b.st : ''; } catch (e) { return ''; } })(), dayLimit = Math.round(lim.limit * (busy === 'y' ? 0.5 : 1)), left = Math.max(0, dayLimit + Math.min(0, todayPnl) - reserved);
+  // v1.7.0 事後檢查：放空成交價離當天漲停 3% 以內 → 違反紀律
+  const nearSeen = {}; dAct.fills.forEach(f => { const r = f.t !== '0053' && !f.blocked && f.status !== 'exit' && DL.KINDS[f.kind].side < 0 ? ref(f.t, f.date) : null; if (!r) return; const g = TLA.limUp(r) / f.price - 1, k = f.date + f.t; if (g <= 0.03 && !nearSeen[k]) { nearSeen[k] = 1; modeBad.push({ date: f.date, t: f.t, why: `在離漲停 ${Math.max(0, g * 100).toFixed(1)}% 的地方放空` }); } });
+  modeBad.sort((a, b) => a.date < b.date ? -1 : 1);
   const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
-  // 目前部位的停損參考：最近一次計畫的停損價，沒有就多單 −10%、空單 +10%
+  // 目前部位的停損參考
   for (const o of dAct.open) {
     const pl = Object.values(plansBy).filter(p => (p.items || []).some(x => x.t === o.t && x.act === 'open' && x.stop)).pop(), it = pl && pl.items.find(x => x.t === o.t && x.act === 'open');
-    o.stop = it && it.stop ? it.stop : o.avg * (o.dir === 'long' ? 0.9 : 1.1); o.close = px(o.t, last, 'c');
+    // v1.6.0：預設 3%，加碼後只能縮緊；計畫或停損計算機記下更緊的就用更緊的
+    const extra = checks.filter(c => c.st !== 'none' && c.t === o.t && c.dir === o.dir && c.date >= o.d0).map(c => c.stop).concat(it && it.stop ? [it.stop] : []);
+    o.stop = TLX.posStop(dAct.fills, o.t, o.dir, extra); o.close = px(o.t, last, 'c');
     o.breach = o.close != null && (o.dir === 'long' ? o.close <= o.stop : o.close >= o.stop);
   }
   const acc = ACCOUNTS.map(a => {
@@ -152,12 +177,14 @@ function build(data, now) {
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
     actx, limitLast, holders: TLA.holders(user.holders || []),
-    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, loss, missing, weakest, recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, hist, stmtReady, loss, missing, weakest, checks, checkReady, modeOf, modeBad, orderDay, reserved, todayPnl, left, busy, dayLimit, kb: user.kb || [], kbReady: Array.isArray(user.kb), recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {
     const orig = Object.values(plansBy), after = plansAll.filter(p => p.after);
     const items = orig.flatMap(p => (p.items || []).map(it => ({ ...it, fill: p.fill, reasons: p.reasons, conf: p.conf, late: p.late })));
+    // v1.6.0 盤感準不準：下單前勾的，和那筆交易的結果
+    const tape = {}; for (const x of dAct.trades) { const c = checks.filter(z => z.st !== 'none' && z.date === x.d0 && z.t === x.t && z.dir === x.dir).pop(); for (const k of (c && c.tape) || []) { const o = tape[k + (x.dir === 'short' ? '→放空' : '→買進')] = tape[k + (x.dir === 'short' ? '→放空' : '→買進')] || { n: 0, win: 0, sum: 0 }; o.n++; if (x.pnl > 0) o.win++; o.sum += x.pnl; } }
     const acts = { open: items.filter(x => x.act === 'open' && x.dir === 'long').length, short: items.filter(x => x.act === 'open' && x.dir === 'short').length,
       close: items.filter(x => x.act === 'close').length, hold: items.filter(x => x.act === 'hold').length, none: orig.filter(p => !(p.items || []).length).length,
       modified: after.length, missed: missed.length, late: orig.filter(p => p.late).length };
@@ -174,7 +201,7 @@ function build(data, now) {
     const chase = { n: ents.length, avg: ents.length ? ents.reduce((a, x) => a + x.pct, 0) / ents.length : 0, cost: ents.reduce((a, x) => a + x.cost, 0), worse: ents.filter(x => x.pct > 0).length };
     const byReason = {};
     for (const x of T) { const p = plansBy[x.d0], rs = p && p.reasons && p.reasons.length ? p.reasons : ['（未選）']; for (const r of rs) { const o = byReason[r] = byReason[r] || { n: 0, s: 0 }; o.n++; o.s += x.pnl; } }
-    return { acts, trades: tstat(T), long: tstat(T.filter(x => x.dir === 'long')), short: tstat(T.filter(x => x.dir === 'short')), dayTrade: tstat(dts),
+    return { acts, tape, trades: tstat(T), long: tstat(T.filter(x => x.dir === 'long')), short: tstat(T.filter(x => x.dir === 'short')), dayTrade: tstat(dts),
       exits, exitGood: exits.filter(x => x.edge > 0).length, exitBad: exits.filter(x => x.edge < 0).length, exitEdge: exits.reduce((s, x) => s + x.edge, 0),
       gap: dAct.pnl - dPlan.pnl, maxInvested: dAct.maxInvested, unplanned, violBy, tagBy, chase, human, byReason, breaches: dAct.open.filter(o => o.breach).length,
       limitExits: TLA.limitExits(dAct.fills, cal.filter(d => d >= runStart), actx),

@@ -1,4 +1,4 @@
-/* TradeLab 先賣後買總表 v1.3.0（純計算，前端與 node 測試共用，不碰畫面）
+/* TradeLab 先賣後買總表、停損計算 v1.6.0（純計算，前端與 node 測試共用，不碰畫面）
  * - 實際損益：以券商實際數字或 D 組帳本為準（已扣手續費和稅）
  * - 盤中最大虧損：5 分 K 估算的帳面虧損，未扣費用；進場那根 K 只看收盤價，之後看最高／最低
  * - 舊紀錄（D_Past）放在試算表，不寫在程式裡
@@ -99,10 +99,18 @@ function limitNow(cfg, today) {
   return nx && from && today >= from ? { limit: nx, next: 0, from: '' } : { limit: base, next: nx && from ? nx : 0, from };
 }
 // 張數試算：每張停損會虧多少（含手續費與稅）、每日上限內最多幾張、碰到漲跌停會虧多少
-function sizing({ dir, entry, stop, limit, lots, disc, extreme }) {
+const STOP = 0.03;   // v1.6.0：當沖 3%、留倉 3%
+const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+// 停損價：照升降單位取「比較緊」的那一檔（買進往上取、放空往下取）
+function stopPrice(dir, entry, pct) {
+  if (!(entry > 0)) return null; const p = pct || STOP, x = entry * (dir === 'short' ? 1 + p : 1 - p), t = tick(x);
+  return Math.round((dir === 'short' ? Math.floor(x / t + 1e-6) : Math.ceil(x / t - 1e-6)) * t * 100) / 100;
+}
+const tighter = (dir, a, b) => a == null ? b : b == null ? a : dir === 'short' ? Math.min(a, b) : Math.max(a, b);
+function sizing({ dir, entry, stop, limit, lots, disc, extreme, mode, etf }) {
   if (!(entry > 0) || !(stop > 0)) return null;
   const s = dir === 'short' ? 1 : -1, gap = s * (stop - entry); if (gap <= 0) return { bad: true };
-  const f = COST.fee * (disc || 0.5), per = (x) => { const sell = dir === 'short' ? entry : x, buy = dir === 'short' ? x : entry; return s * (x - entry) * 1000 + (sell + buy) * 1000 * f + sell * 1000 * (dir === 'short' ? COST.dt : COST.tax); };
+  const f = COST.fee * (disc || 0.5), per = (x) => { const sell = dir === 'short' ? entry : x, buy = dir === 'short' ? x : entry; return s * (x - entry) * 1000 + (sell + buy) * 1000 * f + sell * 1000 * (etf ? 0.001 : mode === 'day' ? COST.dt : mode === 'over' ? COST.tax + (dir === 'short' ? 0.0008 : 0) : dir === 'short' ? COST.dt : COST.tax); };
   const one = per(stop), max = Math.floor(limit / one);
   return { perLot: one, max, loss: one * lots, over: one * lots > limit, extremeLoss: extreme ? per(extreme) * lots : null };
 }
@@ -115,6 +123,32 @@ function invalCheck({ dir, inval, stop, bars, ref, entry, exits }) {
   if (!hit) return { level, at: null, end };
   return { level, at: hit[0], end, late: end ? Math.max(0, mins(end) - mins(hit[0])) : null };
 }
-const api = { invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
+// 目前部位的停損價：每次加碼用新的平均價重算，只能縮緊不能放寬；extra＝計畫或計算機記下的停損價
+function posStop(fills, t, dir, extra) {
+  let sh = 0, cost = 0, s = null; for (const f of fills) { if (f.blocked || f.t !== t) continue; const q = side(f.kind) * f.shares;
+    if (!sh || Math.sign(q) === Math.sign(sh)) { cost += f.price * f.shares; sh += q; const d = sh < 0 ? 'short' : 'long'; s = tighter(d, s, stopPrice(d, cost / Math.abs(sh))); }
+    else { cost *= 1 - Math.min(1, f.shares / Math.abs(sh)); sh += q; if (!sh) { s = null; cost = 0; } } }
+  return (extra || []).reduce((a, x) => tighter(dir, a, x), s);
+}
+/* v1.6.0 有沒有守住 3%：從成交紀錄切成一筆一筆交易，用 5 分 K 看碰到停損後 15 分鐘內有沒有全部出場
+ * 回傳 kept：true 守住（沒碰到或有出場）、false 沒守、null 缺走勢；diff＝守住會多（少）多少錢 */
+function obey(fills, barsOf, days) {
+  const E = [], cur = {}; for (const f of fills) { if (f.blocked) continue; const s = side(f.kind); let e = cur[f.t]; if (!e) e = cur[f.t] = { t: f.t, dir: s < 0 ? 'short' : 'long', d0: f.date, d1: null, sh: 0, F: [], pnl: 0 }; e.F.push(f); e.sh += s * f.shares; e.pnl += f.realized || 0; if (!e.sh) { e.d1 = f.date; E.push(e); delete cur[f.t]; } }
+  const open = Object.values(cur).map(e => ({ ...e, open: true })), last = days[days.length - 1];
+  return E.concat(open).map(e => {
+    const sg = e.dir === 'short' ? -1 : 1, ds = days.filter(d => d >= e.d0 && d <= (e.d1 || last)); let sh = 0, cost = 0, stop = null, real = 0, i = 0, touch = null, miss = false; const F = e.F, key = f => f.date + ' ' + hm(f.time);
+    const take = f => { const q = f.shares, op = side(f.kind) === sg; if (op) { cost += f.price * q; sh += q; stop = tighter(e.dir, stop, stopPrice(e.dir, cost / sh)); } else { cost *= 1 - q / sh; sh -= q; real += f.realized || 0; } };
+    for (const d of ds) { const it = barsOf(e.t, d), b = it && it.bars; if (!b || b.length < 6) { miss = true; break; }
+      for (let j = 0; j < b.length; j++) { const t0 = d + ' ' + b[j][0], t1 = j + 1 < b.length ? d + ' ' + b[j + 1][0] : d + ' 99:99'; while (i < F.length && key(F[i]) < t0) take(F[i++]);
+        const x = b[j]; if (sh && stop && (sg > 0 ? x[3] <= stop : x[2] >= stop) && !(i < F.length && key(F[i]) < t1 && side(F[i].kind) === sg)) {
+          const fill = sg > 0 ? Math.min(stop, x[1]) : Math.max(stop, x[1]), avg = cost / sh; touch = { d, at: b[j][0], stop, rule: real + sg * (fill - avg) * sh - 0.003 * cost }; break; }
+        while (i < F.length && key(F[i]) < t1) take(F[i++]); }
+      if (touch) break; }
+    const o = { t: e.t, dir: e.dir, d0: e.d0, d1: e.d1, open: !!e.open, pnl: e.pnl, stop, touch };
+    if (touch) { const lim = mins(touch.at) + 15, end = F[F.length - 1]; o.kept = !e.open && e.d1 === touch.d && mins(end.time) <= lim; o.diff = e.open || o.kept ? null : touch.rule - e.pnl; } else o.kept = miss ? null : true;
+    return o; }).sort((a, b) => (a.d1 || '9') < (b.d1 || '9') ? 1 : -1);
+}
+function obeySum(A) { const K = A.filter(x => x.kept != null && (x.d1 || x.kept === false)), n = K.length, ok = K.filter(x => x.kept).length; let run = 0; for (const x of K) { if (!x.kept) break; run++; } return { n, ok, run, miss: A.filter(x => x.kept == null).length, bad: K.filter(x => !x.kept), diff: K.reduce((s, x) => s + (x.diff || 0), 0) }; }
+const api = { STOP, tick, stopPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLX = api;
 })(this);
