@@ -133,6 +133,8 @@ var TLH = (function () {
       x.forEach(f => { let q = +f.shares; if (f.kind === '現買') { const m = Math.min(q, db); db -= m; q -= m; } if (f.kind === '現賣') { const m = Math.min(q, ds); ds -= m; q -= m; } if (!q) return; const a = f.kind[0] === '資' ? '融資' : f.kind[0] === '券' ? '融券' : '普通'; put(f.t, a, null, a === '融券' ? /賣/.test(f.kind) : /買/.test(f.kind), q, +f.price, 0); }); });
     return { list: Object.values(P).filter(o => o.q > 0).map(o => ({ ...o, avg: o.cost / o.q })), later: later.length };
   }
+  // v1.9.0：某天之前還留著的部位（給 D 組分辨「App 開始前買的」）
+  function holdAt(rows, before) { const M = { 普通: 'cash', 融資: 'margin', 融券: 'short' }, o = {}; positions(rows.filter(r => r.d < before), [], '9999').list.forEach(x => { if (M[x.a]) o[x.t + '|' + M[x.a]] = { q: x.q, avg: x.avg }; }); return o; }
   const unreal = (o, close, disc) => close == null ? null : o.dir === 'short' ? o.cost - close * o.q * (1 + 0.001425 * disc) - o.cost * (0.003 + 0.001425 * disc) : close * o.q * (1 - 0.001425 * disc - 0.003) - o.cost;
 
   // ---------- 讀 Excel（.xlsx，不用外部套件） ----------
@@ -151,6 +153,6 @@ var TLH = (function () {
     return first;
   }
   const row = r => ({ d: r[0], k: r[1], t: r[2], n: r[3], q: r[4], p: r[5], a: r[6], f: r[7], x: r[8], g: r[9], c: r[10] }), arr = r => [r.d, r.k, r.t, r.n, r.q, r.p, r.a, r.f, r.x, r.g, r.c];
-  return { row, arr, fromTable, fix, calc, build, compare, positions, unreal, readXlsx, stat, catOf, isBuy };
+  return { row, arr, fromTable, fix, calc, build, compare, positions, holdAt, unreal, readXlsx, stat, catOf, isBuy };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TLH;

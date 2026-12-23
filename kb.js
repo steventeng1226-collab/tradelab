@@ -1,12 +1,12 @@
-/* TradeLab 知識庫 v1.7.0（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
+/* TradeLab 知識庫 v1.9.1（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
 (function (root) {
 'use strict';
 const CATS = { market: '市場統計', mine: '我的紀錄', none: '驗證過沒用', note: '我的心得' };
-const TRIG = [['', '不跳出'], ['any', '每次下單'], ['short', '放空時'], ['long', '買進時'], ['day', '當沖時'], ['over', '留倉時'], ['margin', '用融資時']];
+const TRIG = [['', '不跳出'], ['any', '每次下單'], ['short', '放空時'], ['long', '買進時'], ['day', '當沖時'], ['over', '留倉時'], ['margin', '用融資時'], ['dome2', '兩天倒U時'], ['bowl2', '兩天碗狀時'], ['soxdn', '費半大跌時']];
 const M = v => (v < 0 ? '−' : '+') + Math.abs(Math.round(v)).toLocaleString('zh-TW'), P = x => Math.round(x * 100) + '%';
 // 從對帳單自動算的卡片：匯入新對帳單就會跟著更新
 function live(h, forced) {
-  const o = [], add = (id, title, prob, basis, todo, trig, limits, t) => o.push({ id: 'live-' + id, cat: 'mine', live: true, title, prob, basis, limits: limits || '次數不多，只當提醒', todo, t: t || '', trig: trig || '', status: /推算/.test((limits || '') + basis) ? '推算' : '對帳單直接算' });
+  const o = [], at = h ? h.to : '', add = (id, title, prob, basis, todo, trig, limits, t) => o.push({ id: 'live-' + id, cat: 'mine', live: true, at, title, prob, basis, limits: limits || '次數不多，只當提醒', todo, t: t || '', trig: trig || '', status: /推算/.test((limits || '') + basis) ? '推算' : '對帳單直接算' });
   if (forced && forced.n) add('forced', '快漲停時放空，買不回來', forced.n + ' 次賠 ' + M(forced.total).slice(1), '你的紀錄：當天漲停買不回，隔天開盤被強制買回', '離漲停 3% 以內、當天碰過漲停，都不放空', 'short');
   if (!h) return o; const span = `對帳單 ${h.from}～${h.to}`, C = h.cmp;
   if (h.afterWin && h.afterWin.n) add('afterwin', '剛賺錢，隔天再做同一檔', '勝率 ' + P(h.afterWin.rate), `${h.afterWin.n} 次，合計 ${M(h.afterWin.total)}｜${span}`, '賺錢後隔天，先休息或換少一點', 'afterwin');
@@ -41,20 +41,39 @@ function pick(cards, ctx, max) {
     .map(x => ({ c: x.c, s: x.k.reduce((a, k) => a + ({ any: 0, long: 1, short: 1, day: 1, over: 2, margin: 3 }[k] ?? 4), 0) + (x.c.t ? 1 : 0) + (x.c.live ? 0.5 : x.c.cat === 'market' ? 0.3 : 0) }))
     .sort((a, b) => b.s - a.s).slice(0, max || 2).map(x => x.c);
 }
+// v1.9.0 從股價自動算的卡片：每天收盤後更新
+function sigCards(sg, tot, at, nm) {
+  const o = []; if (!sg || !tot) return o; const add = c => o.push({ live: true, auto: 'px', at, limits: '', todo: '', t: '', trig: '', status: '日線直接算', ...c }), by = k => Object.keys(sg.pat).map(t => { const z = sg.pat[t].all[k]; return `${nm[t]} ${z.n} 次中 ${z.hit}`; }).join('、'), yr = k => Object.values(sg.pat).reduce((a, x) => a + x.year[k].n, 0);
+  const d = tot.dome, b = tot.bowl; if (d.n) add({ id: 'live-dome2', cat: d.rate - d.base >= 0.05 ? 'market' : 'none', title: '連兩天倒 U，第三天開盤後往下', prob: `${P(d.rate)}（平常 ${P(d.base)}）`, basis: `2015/6 起 ${d.n} 次：${by('dome')}`, limits: `倒 U＝上影 2% 以上、收在當天最低 40%；今年 ${yr('dome')} 次；其中 ${d.lim} 次反而收漲停`, todo: '只當參考；要做仍然守 3% 停損、放空最多 1 張', trig: 'dome2 short' });
+  if (b.n) add({ id: 'live-bowl2', cat: b.rate - b.base >= 0.05 ? 'market' : 'none', title: '連兩天碗狀，第三天開高', prob: `${P(b.rate)}（平常 ${P(b.base)}）`, basis: `2015/6 起 ${b.n} 次：${by('bowl')}`, limits: `碗狀＝下影 2% 以上、收在當天最高 40%；今年 ${yr('bowl')} 次`, todo: b.rate - b.base >= 0.05 ? '只當參考，仍然守 3% 停損' : '和平常差不多，不能當成買進的理由', trig: 'bowl2 long' });
+  const s = sg.sox && sg.sox.dn; if (s && s.n) add({ id: 'live-soxdn', cat: 'market', title: '費半大跌，隔天三檔多半開低', prob: Object.keys(s.by).map(t => `${nm[t]} ${P(s.by[t].open)}`).join('、'), basis: `過去 250 個交易日，費半跌 ${(-sg.th.sox.lo * 100).toFixed(0)}% 以上 ${s.n} 次；收盤也跌：${Object.keys(s.by).map(t => `${nm[t]} ${P(s.by[t].close)}`).join('、')}`, limits: '開盤已經反映一部分，開低後不一定再跌', todo: '手上有持股，開盤前先想好賣出價', trig: 'soxdn' });
+  return o;
+}
+// 重複檢查：結論去掉標點和空白後一樣＝重複；很像＝提醒
+const norm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function like(a, b) { const g = s => { const m = {}; for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m[k] = (m[k] || 0) + 1; } return m; }, A = g(a), B = g(b); let n = 0; Object.keys(A).forEach(k => { n += Math.min(A[k], B[k] || 0); }); return a.length + b.length > 2 ? 2 * n / (a.length + b.length - 2) : 0; }
+function match(cards, have) {
+  // 更新舊卡：貼上的文字沒寫的欄位，保留舊的
+  const seen = {}, H = have.filter(x => !x.live && !x.th); return cards.map(c => { const k = norm(c.title), t = c.t || ''; if (seen[k + t]) return { c, kind: 'twice', old: null, act: 'skip' }; seen[k + t] = 1; const s = H.find(x => norm(x.title) === k && (x.t || '') === t); if (s) return { c, kind: 'same', old: s, act: 'update' };
+    const l = H.map(x => ({ x, v: like(norm(x.title), k) })).filter(z => (z.x.t || '') === t).sort((p, q) => q.v - p.v)[0]; return l && l.v >= 0.6 ? { c, kind: 'like', old: l.x, act: 'new' } : { c, kind: '', old: null, act: 'new' }; });
+}
+function merge(c, old) { const o = { ...old }; ['title', 'prob', 'basis', 'limits', 'todo', 't', 'trig', 'status'].forEach(k => { if (c[k]) o[k] = c[k]; }); if (!c.nocat) o.cat = c.cat; return o; }
+function repeats(have) { const m = {}; have.filter(x => !x.live && !x.th).forEach(x => { const k = norm(x.title) + (x.t || ''); (m[k] = m[k] || []).push(x); }); return Object.values(m).filter(a => a.length > 1).map(a => a.slice().sort((p, q) => p.at < q.at ? 1 : -1)); }
 // 貼上文字變卡片：每行「欄位：內容」，卡片之間空一行或用 ---
 const KEY = { '類別': 'cat', '結論': 'title', '機率': 'prob', '數字': 'prob', '依據': 'basis', '限制': 'limits', '怎麼做': 'todo', '股票': 't', '跳出': 'trig', '狀態': 'status' }, NM = { '國巨': '2327', '華新科': '2492', '禾伸堂': '3026', '0053': '0053' };
 function parse(text) {
   const out = [], bad = []; String(text || '').replace(/\r/g, '').split(/\n\s*(?:-{3,}\s*)?\n|^-{3,}$/m).forEach(b => { if (!b.trim() || /^-+$/.test(b.trim())) return; const o = { cat: 'note', title: '', prob: '', basis: '', limits: '', todo: '', t: '', trig: '', status: '' };
     b.split('\n').forEach(l => { const m = l.replace(/[*＊#>|]/g, '').trim().match(/^(\S{2,3})\s*[：:]\s*(.*)$/); if (!m || !KEY[m[1]]) return; const k = KEY[m[1]], v = m[2].trim();
       if (k === 'cat') o.cat = Object.keys(CATS).find(x => v.includes(CATS[x])) || (/沒用|證據不足/.test(v) ? 'none' : /市場/.test(v) ? 'market' : /紀錄/.test(v) ? 'mine' : 'note'); else if (k === 't') o.t = NM[v] || (Object.values(NM).includes(v) ? v : ''); else if (k === 'trig') { const g = TRIG.find(x => x[1] === v || x[1].replace(/時$/, '') === v); o.trig = g ? g[0] : ''; } else o[k] = v; });
+    if (!/^[\s*＊#>|]*類別\s*[：:]/m.test(b)) o.nocat = true;
     if (o.title) out.push(o); else bad.push(b.trim().slice(0, 30)); });
   return { cards: out, bad };
 }
-const STATUS = [['', '未標示'], ['算過', '算過，還沒有第二方核對'], ['兩邊核對過', '兩邊核對過'], ['證據不足', '證據不足']];
+const STATUS = [['', '未標示'], ['算過', '算過，還沒有第二方核對'], ['兩邊核對過', '兩邊核對過'], ['證據不足', '證據不足'], ['持續觀察', '持續觀察']];
 // 複製給 AI：同樣格式可以再貼回來
 const text = (A, nm) => A.map((c, i) => [`編號：${c.no || i + 1}`, `類別：${CATS[c.cat]}`, `結論：${c.title}`, c.prob && `機率：${c.prob}`, c.basis && `依據：${c.basis}`, c.limits && `限制：${c.limits}`, c.todo && `怎麼做：${c.todo}`, c.t && `股票：${nm[c.t] || c.t}`, c.status && `狀態：${c.status}`].filter(Boolean).join('\n')).join('\n\n');
 // 編號：市場 M、個人 P、沒用 S、心得 N
 function number(A) { const n = {}, L = { market: 'M', mine: 'P', none: 'S', note: 'N' }; return A.map(c => { n[c.cat] = (n[c.cat] || 0) + 1; return { ...c, no: L[c.cat] + String(n[c.cat]).padStart(2, '0') }; }); }
-const api = { STATUS, text, number, CATS, TRIG, live, pick, parse };
+const api = { sigCards, norm, match, merge, repeats, STATUS, text, number, CATS, TRIG, live, pick, parse };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLK = api;
 })(this);

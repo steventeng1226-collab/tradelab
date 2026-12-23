@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.8.0（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.9.1（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -6,6 +6,7 @@ const DL = (typeof module !== 'undefined' && module.exports) ? require('./dlab.j
 const TLX = (typeof module !== 'undefined' && module.exports) ? require('./loss.js') : root.TLX;
 const TLH = (typeof module !== 'undefined' && module.exports) ? require('./hist.js') : root.TLH;
 const TLA = (typeof module !== 'undefined' && module.exports) ? require('./analysis.js') : root.TLA;
+const TLP = (typeof module !== 'undefined' && module.exports) ? require('./sig.js') : root.TLP;
 const { Market, simulate, diagnose, segStats, ddiff, addDays, STOCKS, NAMES, LOT } = TL;
 
 const REASONS_BY = {   // v1.0.6：依動作分開的快速選項（可複選）
@@ -96,9 +97,11 @@ function build(data, now) {
   const limitPrev = (t, d) => { const p = d && prevTd(d); return p ? limitOn(t, p) : null; };
   const actx = { px, ref, next: nextTd, limitPrev };
   const limitLast = Object.fromEntries(TL.TICKERS.filter(t => t !== '0053').map(t => [t, limitOn(t, last)]));
-  const dAct = DL.ledger((user.fills || []).filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });   // v1.2.2：違規照實入帳
+  // v1.9.0：試跑前就有的部位（對帳單），賣掉時不能當成放空
+  const old0 = Array.isArray(user.stmt) && user.stmt.length ? TLH.holdAt(TLH.fix(user.stmt.map(TLH.row), user.past).rows, trialStart) : {}, uFills = DL.markOld(user.fills || [], old0);
+  const dAct = DL.ledger(uFills.filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });   // v1.2.2：違規照實入帳
   const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o')), dOpt);
-  const dFillsRun = (user.fills || []).filter(f => f.date >= runStart);
+  const dFillsRun = uFills.filter(f => f.date >= runStart);
   const human = DL.humanCost(dFillsRun, { ...dOpt, plans: plansBy }, dPlan);   // v1.2.2 人性成本拆解
   // ---------- v1.5.0 歷史區：券商對帳單 ----------
   const stmtReady = Array.isArray(user.stmt), stRows = (user.stmt || []).map(TLH.row), sFrom = stRows.length ? stRows[0].d : null, sTo = stRows.length ? stRows[stRows.length - 1].d : null;
@@ -111,7 +114,7 @@ function build(data, now) {
     for (const x of user.past || []) { const v = hist.dayT(x.date + '|' + x.t); if (x.est && v != null && Math.abs(v - x.pnl) <= 2) x.est = false; }   // 對帳單已證實的估算值，不再標「約」
   }
   // ---------- v1.3.0 先賣後買總表：跨試跑與正式期，全部成交一起算 ----------
-  const fAll = (user.fills || []).filter(f => !f.void), f0 = fAll.length ? fAll.map(f => f.date).sort()[0] : null;
+  const fAll = uFills.filter(f => !f.void), f0 = fAll.length ? fAll.map(f => f.date).sort()[0] : null;
   const dAll = DL.ledger(fAll, { ...dOpt, start: null, days: f0 ? cal.filter(d => d >= f0) : [] });
   const lim = TLX.limitNow(cfg, today), lossBase = TLX.merge(user.past, TLX.fromLedger(dAll, NAMES)), lastFillDay = fAll.length ? fAll.map(f => f.date).sort().pop() : null;
   const loss = { ready: Array.isArray(user.past), base: lossBase, lim, all: dAll, lastDay: lastFillDay, ref, rows: barsOf => TLX.enrich(lossBase, barsOf, ref, lim.limit), risk: barsOf => lastFillDay ? TLX.dayRisk(dAll, lastFillDay, barsOf, ref, lim.limit) : null };
@@ -126,11 +129,11 @@ function build(data, now) {
   // 收盤後（13:30 後）算的是下一個交易日；已記下、還沒結束的其他單也要佔用當天額度
   const orderDay = isTd(today) && hm <= '13:30' ? today : nextTdAfter(today), held = (t, dir) => dAct.open.some(o => o.t === t && o.dir === dir), doneOn = (t, d) => dAll.fills.some(f => f.date === d && f.t === t && !f.blocked);
   const reserved = checks.filter(c => c.st !== 'none' && c.date === orderDay && !held(c.t, c.dir) && !doneOn(c.t, c.date)).reduce((a, c) => { const z = TLX.sizing({ dir: c.dir, entry: c.entry, stop: c.stop, limit: 1, lots: c.lots, disc: dOpt.disc, mode: c.mode, etf: c.t === '0053' }); return a + (z && !z.bad ? z.loss : 0); }, 0);
-  const todayPnl = dAll.fills.filter(f => f.date === orderDay && !f.blocked).reduce((a, f) => a + (f.realized || 0), 0), busy = (() => { try { const b = JSON.parse(cfg.busy || 'null'); return b && b.date === orderDay ? b.st : ''; } catch (e) { return ''; } })(), dayLimit = Math.round(lim.limit * (busy === 'y' ? 0.5 : 1)), left = Math.max(0, dayLimit + Math.min(0, todayPnl) - reserved);
+  const todayPnl = dAll.fills.filter(f => f.date === orderDay && !f.blocked).reduce((a, f) => a + (f.realized || 0), 0) + dAll.fills.filter(f => f.date === orderDay && f.status === 'old').reduce((a, f) => a + (f.oldPnl || 0), 0), busy = (() => { try { const b = JSON.parse(cfg.busy || 'null'); return b && b.date === orderDay ? b.st : ''; } catch (e) { return ''; } })(), dayLimit = Math.round(lim.limit * (busy === 'y' ? 0.5 : 1)), left = Math.max(0, dayLimit + Math.min(0, todayPnl) - reserved);
   // v1.7.0 事後檢查：放空成交價離當天漲停 3% 以內 → 違反紀律
   const nearSeen = {}; dAct.fills.forEach(f => { const r = f.t !== '0053' && !f.blocked && f.status !== 'exit' && DL.KINDS[f.kind].side < 0 ? ref(f.t, f.date) : null; if (!r) return; const g = TLA.limUp(r) / f.price - 1, k = f.date + f.t; if (g <= 0.03 && !nearSeen[k]) { nearSeen[k] = 1; modeBad.push({ date: f.date, t: f.t, why: `在離漲停 ${Math.max(0, g * 100).toFixed(1)}% 的地方放空` }); } });
   modeBad.sort((a, b) => a.date < b.date ? -1 : 1);
-  const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
+  const recons = (user.recons || []).filter(r => r.date >= runStart).map(r => { const app = dAct.recon[r.date + '|' + r.t] || 0; if (dAct.recon[r.date + '|' + r.t] == null && dAct.fills.some(f => f.date === r.date && f.t === r.t && f.status === 'old')) return { ...r, app: null, diff: 0, ok: true, old: true }; return { ...r, app, diff: r.broker - app, ok: Math.abs(r.broker - app) <= 1 }; });
   // 目前部位的停損參考
   for (const o of dAct.open) {
     const pl = Object.values(plansBy).filter(p => (p.items || []).some(x => x.t === o.t && x.act === 'open' && x.stop)).pop(), it = pl && pl.items.find(x => x.t === o.t && x.act === 'open');
@@ -139,6 +142,12 @@ function build(data, now) {
     o.stop = TLX.posStop(dAct.fills, o.t, o.dir, extra); o.close = px(o.t, last, 'c');
     o.breach = o.close != null && (o.dir === 'long' ? o.close <= o.stop : o.close >= o.stop);
   }
+  // ---------- v1.9.0 開盤前訊號 ----------
+  const IH = data.intlHist, th = TLP.thresholds(IH), sigDay = isTd(today) && hm <= '13:30' ? today : nextTdAfter(today), preAll = user.pre || [], preRow = d => (preAll.find(x => x.date === d) || {}).v;
+  const lampPrev = (() => { let x = addDays(sigDay, -1); for (let k = 0; k < 30 && !isTd(x); k++) x = addDays(x, -1); return x; })();
+  const pat = TLP.patterns(px, ref, cal), patDay = last === lampPrev, lamp = TLP.lamps(preRow(sigDay), sigDay, lampPrev, th), soxLv = lamp.L[0].lv;
+  const sg = { ready: Array.isArray(user.pre), day: sigDay, at: (preAll.find(x => x.date === sigDay) || {}).at || '', th, lamp, pat, cups: TLP.cups(px, ref, cal), patDay, sox: { dn: TLP.afterSox(IH, px, ref, cal, th.sox, -1), up: TLP.afterSox(IH, px, ref, cal, th.sox, 1) }, soxLv, rec: TLP.record(preAll, cal, th, px, ref), dt: TLP.dayTrade(user.dt, (t, d) => (M.s[t] || { vol: {} }).vol[d], px, ref, cal) };
+  const condX = (user.conds || []).filter(c => c.date === sigDay).pop() || null; sg.cond = condX ? { ...condX, j: TLP.judge(condX.conds, lamp, patDay ? pat[condX.t] : null) } : null; sg.condReady = Array.isArray(user.conds);
   const acc = ACCOUNTS.map(a => {
     const r = R[a.k]; if (!r || !r.nav.length) return { ...a, nav: capital, ret: 0, dd: 0, mdd: 0, trades: [], fills: [], series: [], log: { costs: 0 } };
     const st = segStats(r.nav, runStart, last) || { ret: 0, dd: 0, mdd: 0 };
@@ -177,7 +186,7 @@ function build(data, now) {
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
     actx, limitLast, holders: TLA.holders(user.holders || []),
-    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, hist, stmtReady, loss, missing, weakest, checks, checkReady, modeOf, modeBad, orderDay, reserved, todayPnl, left, busy, dayLimit, kb: user.kb || [], kbReady: Array.isArray(user.kb), recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, hist, stmtReady, loss, missing, weakest, checks, checkReady, modeOf, modeBad, orderDay, reserved, todayPnl, left, busy, dayLimit, sig: sg, kb: user.kb || [], kbReady: Array.isArray(user.kb), recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {
@@ -213,12 +222,12 @@ function build(data, now) {
  * done 做完｜now 現在該做｜later 還沒到｜skip 今天不用｜miss 漏掉了；f：{ mk: 看過市場頁的日期, no: 按「今天沒成交」的日期 } */
 function flow(m, f) {
   const D = m.isTd(m.today) ? m.today : m.fillFor(m.today + 'T23:59:00'), pre = m.today < D || m.hm < '09:00', shut = m.today === D && m.hm > '13:30', early = !pre && m.hm < '09:30', p = m.plansBy[D], act = p && (p.items || []).some(x => x.act === 'open' || x.act === 'close');
-  const F = m.dAct.fills.filter(x => x.date === D && !x.blocked), C = m.checks.filter(c => c.date === D && c.st !== 'none'), wait = C.filter(c => !c.st), quiet = !F.length && !C.length && ((p && !act) || f.no === D);
+  const F = m.dAct.fills.filter(x => x.date === D && (!x.blocked || x.status === 'old')), Fn = F.filter(x => x.status !== 'old'), C = m.checks.filter(c => c.date === D && c.st !== 'none'), wait = C.filter(c => !c.st), quiet = !F.length && !C.length && ((p && !act) || f.no === D);
   const ex = [...new Set(F.filter(x => x.status === 'exit').map(x => x.t))], rc = ex.map(t => m.recons.filter(r => r.date === D && r.t === t).pop()), S = [], add = (k, st, note) => S.push({ k, st, note: note || '' });
   add('market', f.mk === D || !pre ? 'done' : 'now');
   add('plan', p ? 'done' : pre ? 'now' : 'miss', p ? (p.late ? '補登' : act ? '已送出' : '今天不交易') : pre ? '' : '忘了填，按這裡補登');
   const nr = D === m.X ? m.cNeedReview : null, nd = nr && nr.done && (nr.done.s2At || !nr.done.envAt); add('ai', D !== m.X ? 'skip' : !m.revealed ? 'later' : nr && !nd ? 'now' : 'skip', nr && nd ? '審查完成' : D === m.X && !m.revealed ? '送出計畫後才知道' : nr ? '' : '今天沒有訊號'); if (nr && nd) S[2].st = 'done';
-  add('calc', C.length ? 'done' : quiet ? 'skip' : pre ? 'later' : F.length ? 'miss' : shut ? 'skip' : early ? 'later' : 'now', C.length ? `記下 ${C.length} 筆` : F.length ? '有成交，但沒有先算' : '');
+  add('calc', C.length ? 'done' : quiet ? 'skip' : pre ? 'later' : Fn.length ? 'miss' : shut ? 'skip' : early ? 'later' : 'now', C.length ? `記下 ${C.length} 筆` : Fn.length ? '有成交，但沒有先算' : '');
   add('cond', wait.length ? 'now' : C.length ? 'done' : quiet || shut || F.length ? 'skip' : 'later', wait.length ? `還有 ${wait.length} 筆沒掛` : C.length ? '都掛好了' : '');
   add('fill', F.length ? 'done' : quiet ? 'skip' : shut ? 'now' : 'later', F.length ? `${F.length} 筆` : '');
   add('recon', quiet ? 'skip' : F.length && !ex.length ? 'skip' : ex.length && rc.every(r => r && r.ok) ? 'done' : F.length && shut ? 'now' : 'later', F.length && !ex.length ? '沒有賣出結算，不用對' : rc.some(r => r && !r.ok) ? '金額對不起來，請檢查' : '');

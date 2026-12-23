@@ -12,7 +12,7 @@ const KINDS = { '現買': { side: 1, cr: 'cash' }, '現賣': { side: -1, cr: 'ca
   '券賣': { side: -1, cr: 'short' }, '券買': { side: 1, cr: 'short' } };
 const FEE_RATE = 0.001425, FEE_MIN = 20, TAX_STK = 0.003, TAX_DT = 0.0015, TAX_ETF = 0.001, SBL_FEE = 0.0008, MARGIN_LOAN = 0.6;
 const STATUS_TEXT = { ok: '計畫內', exit: '出場', noplan: '計畫外進場', over: '超過計畫張數', dir: '方向與計畫不同', reverse: '反手（先出清再進場）',
-  max2: '超過 2 檔', noshort: '0053 不開放放空', notstock: '標的錯誤', late: '補登計畫' };
+  max2: '超過 2 檔', noshort: '0053 不開放放空', notstock: '標的錯誤', late: '補登計畫', old: 'App 開始前的部位，不算進 D 組' };
 const VIOL = new Set(['noplan', 'over', 'dir', 'reverse', 'max2', 'noshort']);   // v1.2.2：違規照實入帳、只標記（不再擋下）
 
 const fl = x => Math.floor(x + 1e-9);
@@ -24,6 +24,18 @@ function originalPlans(plans) {
   const by = {};
   for (const p of (plans || []).slice().sort((a, b) => a.at < b.at ? -1 : 1)) if (!p.after && !by[p.fill]) by[p.fill] = p;
   return by;
+}
+
+// v1.9.0：App 開始前就有的部位（融資賣出、融券買進一定是平倉；現股賣出當天沒買回、又有舊持股才算）→ 不進 D 組
+function markOld(fills, old) {
+  const H = {}; Object.keys(old || {}).forEach(k => { H[k] = { ...old[k] }; }); const pos = {}, day = {}, out = [];
+  fills.filter(f => !f.void).slice().sort((a, b) => (a.date + (a.time || '') + (a.id || '')) < (b.date + (b.time || '') + (b.id || '')) ? -1 : 1).forEach(f => { const k = f.date + '|' + f.t; (day[k] = day[k] || []).push(f); });
+  const cut = (f, n, k) => { const h = H[f.t + '|' + k], avg = h && h.q > 0 ? h.avg : null; if (h) h.q = Math.max(0, h.q - n); if (n >= +f.shares) { out.push({ ...f, old: true, oldAvg: avg }); return 0; } out.push({ ...f, id: (f.id || '') + '~o', splitOf: f.id, shares: n, old: true, oldAvg: avg }); return +f.shares - n; };
+  Object.keys(day).sort().forEach(k => { const L = day[k], t = L[0].t, s = x => L.filter(f => f.kind === x).reduce((a, f) => a + +f.shares, 0), h = H[t + '|cash']; let ex = Math.min(h ? h.q : 0, Math.max(0, s('現賣') - s('現買') - Math.max(0, pos[t] || 0))); const take = {};
+    for (let i = L.length - 1; i >= 0 && ex > 0; i--) if (L[i].kind === '現賣') { take[i] = Math.min(ex, +L[i].shares); ex -= take[i]; }
+    L.forEach((f, i) => { const K = KINDS[f.kind]; if (!K) { out.push(f); return; } const p = pos[t] || 0; let n = take[i] || 0, a = 'cash'; if (f.kind === '資賣') { n = Math.max(0, +f.shares - Math.max(0, p)); a = 'margin'; } if (f.kind === '券買') { n = Math.max(0, +f.shares - Math.max(0, -p)); a = 'short'; }
+      const left = n > 0 ? cut(f, n, a) : +f.shares; if (left > 0) { out.push(left === +f.shares ? f : { ...f, shares: left }); pos[t] = p + K.side * left; } }); });
+  return out.concat(fills.filter(f => f.void));
 }
 
 /* 帳本：fills 依日期、時間排序後逐筆處理
@@ -52,6 +64,10 @@ function ledger(fillsIn, opt) {
       const k = KINDS[f.kind], t = f.t, p = P(t);
       const r = { ...f, fee: 0, tax: 0, sbl: 0, realized: 0, status: 'ok' };
       if (!k || TICKERS.indexOf(t) < 0) { r.status = 'notstock'; r.blocked = true; out.push(r); continue; }
+      if (f.old) {   // 只記錄；損益用對帳單的平均成本估（不含融資利息），只給每日上限用
+        const amt = +f.price * +f.shares; r.status = 'old'; r.blocked = true; r.fee = fee(amt, disc); if (k.side < 0) r.tax = fl(amt * (t === '0053' ? TAX_ETF : TAX_STK));
+        r.oldPnl = f.oldAvg == null ? null : k.side < 0 ? amt - r.fee - r.tax - f.oldAvg * f.shares : f.oldAvg * f.shares - amt - r.fee; out.push(r); continue;
+      }
       let opens = (k.side > 0 && p.sh >= 0) || (k.side < 0 && p.sh <= 0);
       // 出場股數超過持股（反手）：拆成「平掉持有」＋「反向新倉」兩段；clip 模式只留平倉那段
       if (!opens && +f.shares > Math.abs(p.sh)) {
@@ -161,11 +177,11 @@ function planFills(plansBy, openPx) {
 
 // 伺服器端：檢查一筆新成交能不能存（只看計畫與部位，不需要股價）
 // v1.2.2：違規也存（照實入帳），回傳違規種類讓畫面提醒；只有標的或交易別錯誤才拒絕
-function checkFill(fills, plans, f) {
+function checkFill(fills, plans, f, old) {
   const by = originalPlans(plans);
-  const L = ledger(fills.concat([{ ...f, id: f.id || 'NEW' }]), { check: true, plans: by });
+  const L = ledger(markOld(fills.concat([{ ...f, id: f.id || 'NEW' }]), old), { check: true, plans: by });
   const rs = L.fills.filter(x => x.id === (f.id || 'NEW') || x.splitOf === (f.id || 'NEW'));
-  const bad = rs.find(x => x.blocked), v = rs.find(x => x.viol), r = bad || v || rs[0];
+  const bad = rs.find(x => x.blocked && x.status !== 'old'), v = rs.find(x => x.viol), r = bad || v || rs[0];
   return { ok: !bad, viol: !!v, status: r.status, text: STATUS_TEXT[r.status] || r.status };
 }
 
@@ -300,6 +316,6 @@ function ocrDup(f, existing) {
     (!f.time || !e.time || String(e.time).slice(0, 5) === f.time.slice(0, 5)));
 }
 
-const api = { KINDS, STOCKS, TICKERS, NAMES, STATUS_TEXT, FEE_RATE, TAX_STK, TAX_DT, TAX_ETF, SBL_FEE, fee, ledger, planFills, originalPlans, checkFill, humanCost, TAGS, VIOL, daysBetween, ocrNormalize, ocrDup, ocrKind, ocrDate };
+const api = { KINDS, STOCKS, TICKERS, NAMES, STATUS_TEXT, FEE_RATE, TAX_STK, TAX_DT, TAX_ETF, SBL_FEE, fee, markOld, ledger, planFills, originalPlans, checkFill, humanCost, TAGS, VIOL, daysBetween, ocrNormalize, ocrDup, ocrKind, ocrDate };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DL = api;
 })(this);
