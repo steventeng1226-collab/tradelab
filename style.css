@@ -305,3 +305,7 @@ tr.viol td { background: #fdecea; }
 .kdt{color:#666;font-weight:600}
 /* v1.9.1 */
 .cup{margin-top:12px;padding-top:10px;border-top:2px solid var(--line)}.cup .cmp th,.cup .cmp td{font-size:13px;padding:5px 4px}
+/* v1.9.2 */
+.lsp{display:flex;justify-content:space-between;padding:4px 0;font-size:16px}.lsp b{color:var(--red)}.lw{margin:8px 0;padding:8px 10px;background:#fff;border-radius:10px}
+.lwr{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 0;text-align:left;font:inherit;color:inherit}.lwr span:nth-child(2){flex:1}.lwr small{display:block;color:#555}.lwr>b{color:var(--red);font-size:18px}
+.fq{display:flex;justify-content:space-between;align-items:center;margin:6px 0;min-height:34px}.rwhy{color:var(--red);font-size:13.5px;text-align:left!important;white-space:normal}

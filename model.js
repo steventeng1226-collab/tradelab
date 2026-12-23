@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.9.1（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.9.2（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -116,6 +116,14 @@ function build(data, now) {
   // ---------- v1.3.0 先賣後買總表：跨試跑與正式期，全部成交一起算 ----------
   const fAll = uFills.filter(f => !f.void), f0 = fAll.length ? fAll.map(f => f.date).sort()[0] : null;
   const dAll = DL.ledger(fAll, { ...dOpt, start: null, days: f0 ? cal.filter(d => d >= f0) : [] });
+  // v1.9.2 你賠掉的錢：只列虧損。對帳單到哪天就用對帳單，之後的用 App 成交，不會重複
+  const lossOnly = (() => {
+    const A = [], to = hist ? hist.to : ''; if (hist) hist.groups.forEach(g => { if (g.p < 0) A.push({ d: g.d, t: g.t, n: g.n, cat: g.cat, dir: g.dir || '?', p: g.p, h: true }); }); else (user.past || []).forEach(x => { if (x.pnl < 0) A.push({ d: x.date, t: x.t, n: x.name || NAMES[x.t] || x.t, cat: x.forced ? '漲停買不回' : '當沖', dir: 'S', p: x.pnl }); });
+    const G = {}, seen = {}, day = {}; A.forEach(a => { seen[a.d + '|' + a.t] = 1; }); if (hist) hist.daily.forEach(x => { day[x.d] = x.p; });
+    dAll.fills.forEach(f => { const v = f.status === 'old' ? f.oldPnl : f.blocked || f.status !== 'exit' ? null : f.realized; if (v == null || f.date <= to || (!hist && seen[f.date + '|' + f.t])) return; const dir = /買/.test(f.kind) ? 'S' : 'L', k = [f.date, f.t, dir, f.kind[0]].join('|'), g = G[k] = G[k] || { d: f.date, t: f.t, n: NAMES[f.t], cat: f.kind[0] === '資' ? '融資' : f.kind[0] === '券' ? '融券' : f.status === 'old' ? '現股' : f.dayTrade ? '當沖' : '現股', dir, p: 0 }; g.p += v; day[f.date] = (day[f.date] || 0) + v; });
+    Object.values(G).forEach(g => { if (g.p < 0) A.push(g); }); if (!A.length) return null; const s = k => { const z = A.filter(a => a.dir === k); return { n: z.length, p: z.reduce((a, x) => a + x.p, 0) }; }, wd = Object.keys(day).reduce((m, d) => m == null || day[d] < day[m] ? d : m, null);
+    return { list: A.sort((a, b) => a.p - b.p), n: A.length, p: A.reduce((a, x) => a + x.p, 0), S: s('S'), L: s('L'), Q: s('?'), worst: A.slice(0, 3), day: wd && day[wd] < 0 ? { d: wd, p: day[wd] } : null, to };
+  })();
   const lim = TLX.limitNow(cfg, today), lossBase = TLX.merge(user.past, TLX.fromLedger(dAll, NAMES)), lastFillDay = fAll.length ? fAll.map(f => f.date).sort().pop() : null;
   const loss = { ready: Array.isArray(user.past), base: lossBase, lim, all: dAll, lastDay: lastFillDay, ref, rows: barsOf => TLX.enrich(lossBase, barsOf, ref, lim.limit), risk: barsOf => lastFillDay ? TLX.dayRisk(dAll, lastFillDay, barsOf, ref, lim.limit) : null };
   // v1.4.0 缺股價的日子（起跑後）、昨天三檔最弱
@@ -186,7 +194,7 @@ function build(data, now) {
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
     actx, limitLast, holders: TLA.holders(user.holders || []),
-    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, hist, stmtReady, loss, missing, weakest, checks, checkReady, modeOf, modeBad, orderDay, reserved, todayPnl, left, busy, dayLimit, sig: sg, kb: user.kb || [], kbReady: Array.isArray(user.kb), recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
+    acc, R, decs, reviews, plansAll, plansBy, planX, planXAll, dAct, dPlan, human, hist, stmtReady, loss, missing, weakest, checks, checkReady, modeOf, modeBad, orderDay, reserved, todayPnl, left, busy, dayLimit, lossOnly, peT: t => (M.pe[t + 'TTM'] || {})[last], sig: sg, kb: user.kb || [], kbReady: Array.isArray(user.kb), recons, dOpt, missed, missStreak, diag, quotes, started, armed, tdays, fillFor, isTd, pdca: started ? pdca() : null };
 
   // ---------- 檢討（PDCA）統計 ----------
   function pdca() {

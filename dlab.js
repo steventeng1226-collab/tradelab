@@ -91,7 +91,7 @@ function ledger(fillsIn, opt) {
         if (VIOL.has(r.status)) r.viol = true;   // 照實入帳，只標記違規
       }
       // 價格是否落在當天高低點之間（收盤資料進來後才知道）
-      if (opt.px) { const h = opt.px(t, d, 'h'), l = opt.px(t, d, 'l'); r.range = h == null || l == null ? 'pending' : (price <= h + 1e-6 && price >= l - 1e-6 ? 'ok' : 'out'); }
+      if (opt.px) { const h = opt.px(t, d, 'h'), l = opt.px(t, d, 'l'), tk = (price >= 1000 ? 5 : price >= 500 ? 1 : price >= 100 ? 0.5 : price >= 50 ? 0.1 : 0.05) + 1e-6; r.range = h == null || l == null ? 'pending' : (price <= h + tk && price >= l - tk ? 'ok' : 'out'); }
       r.fee = fee(amount, disc);
       if (k.side < 0) { r.tax = fl(amount * (t === '0053' ? TAX_ETF : TAX_STK)); sellAmt[t] = (sellAmt[t] || 0) + amount; daySell[t] = (daySell[t] || 0) + sh; } else dayBuy[t] = (dayBuy[t] || 0) + sh;
       if (k.cr === 'short' && k.side < 0) r.sbl = fl(amount * SBL_FEE);
@@ -253,6 +253,9 @@ function ocrNormalize(records, today) {
     if (x.type !== 'pnl') continue;
     const r = x.r, label = (r.name || r.code || '?') + ' ' + (r.side || ''), pnl = num(r.pnl), sh = num(r.filled != null ? r.filled : r.shares);
     if (!x.t) { skipped.push({ i: x.i, why: '不是這 4 檔：' + label }); continue; }
+    // v1.9.2：只取有損益金額的。買進（現沖買、現買、資買）沒有損益，圖上那個大數字是付出的錢
+    const kd = ocrKind(r.side), amt = (num(r.price) || 0) * (sh || 0), noPnl = x.date && (kd === '現買' || kd === '資買' || pnl === null || (amt > 0 && Math.abs(pnl) >= amt * 0.9));
+    if (noPnl) { if (no(r)) byNo[x.date + '|' + no(r)] = { t: x.t, kind: kd }; const d0 = byDay[x.date] = byDay[x.date] || { t: {}, sell: 0, buy: 0 }; d0.t[x.t] = 1; if (kd === '現買') d0.buy++; skipped.push({ i: x.i, why: '沒有損益金額，不用對帳：' + label }); continue; }
     if (pnl === null || !x.date) { skipped.push({ i: x.i, why: '損益明細缺日期或損益：' + label }); continue; }
     if (no(r)) { const k = [x.date, x.t, no(r), pnl, sh].join('|'); if (seenPnl[k]) { skipped.push({ i: x.i, why: '同一張損益明細重複：書號 ' + no(r) }); continue; } seenPnl[k] = 1; byNo[x.date + '|' + no(r)] = { t: x.t, kind: ocrKind(r.side) }; }
     const d = byDay[x.date] = byDay[x.date] || { t: {}, sell: 0, buy: 0 }; d.t[x.t] = 1; if (ocrKind(r.side) === '現賣') d.sell += sh || 0; else d.buy++;
