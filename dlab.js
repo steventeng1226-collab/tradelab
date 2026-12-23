@@ -112,6 +112,7 @@ function ledger(fillsIn, opt) {
         realized += r.realized;
       }
       if (p.trade) { p.trade.pnl += r.realized; p.trade.fills++; p.trade.maxCost = Math.max(p.trade.maxCost, p.sh > 0 ? p.cost : p.proceeds); }
+      if (opens) maxInvested = Math.max(maxInvested, Object.keys(pos).reduce((a, x) => a + (pos[x].sh > 0 ? pos[x].cost : pos[x].sh < 0 ? pos[x].proceeds : 0), 0));   // v1.9.3：當沖盤中也算投入
       if (p.trade && r.viol) p.trade.viol = true;
       if (p.sh === 0 && p.trade) { p.trade.d1 = d; trades.push(p.trade); p.trade = null; p.cost = p.proceeds = p.loan = p.intAcc = 0; }
       out.push(r);
@@ -154,7 +155,8 @@ function ledger(fillsIn, opt) {
 }
 
 // 計畫線：原始計畫轉成開盤價成交的假想成交
-function planFills(plansBy, openPx) {
+// v1.9.3：寫「當沖」的計畫當天結束——碰到停損用停損價（跳空就用開盤價），沒碰到用收盤價
+function planFills(plansBy, openPx, px) {
   const out = [], held = {};
   for (const d of Object.keys(plansBy).sort()) {
     const p = plansBy[d];
@@ -163,6 +165,10 @@ function planFills(plansBy, openPx) {
       if (it.act === 'open' && it.maxLots > 0) {
         const cur = held[it.t] || 0, dir = it.dir === 'short' ? -1 : 1;
         if (cur * dir < 0) continue;   // 計畫線也不反手
+        if (it.mode === 'day' && px) {
+          const h = px(it.t, d, 'h'), l = px(it.t, d, 'l'), c = px(it.t, d, 'c'), sh = it.maxLots * 1000, s0 = +it.stop, st = s0 && (s0 - o) * dir < 0 ? s0 : o * (1 - dir * 0.03), hit = dir > 0 ? l != null && l <= st : h != null && h >= st;
+          out.push({ id: 'P' + d + it.t, date: d, time: '09:00:00', t: it.t, kind: dir > 0 ? '現買' : '現賣', price: o, shares: sh }); if (c == null) held[it.t] = cur + dir * sh; else out.push({ id: 'P' + d + it.t + 'd', date: d, time: '13:30:00', t: it.t, kind: dir > 0 ? '現賣' : '現買', price: hit ? Math.round(st * 100) / 100 : c, shares: sh, why: hit ? '停損' : '收盤' }); continue;
+        }
         out.push({ id: 'P' + d + it.t, date: d, time: '09:00:00', t: it.t, kind: dir > 0 ? '現買' : '券賣', price: o, shares: it.maxLots * 1000 });
         held[it.t] = cur + dir * it.maxLots * 1000;
       } else if (it.act === 'close' && held[it.t]) {

@@ -309,3 +309,5 @@ tr.viol td { background: #fdecea; }
 .lsp{display:flex;justify-content:space-between;padding:4px 0;font-size:16px}.lsp b{color:var(--red)}.lw{margin:8px 0;padding:8px 10px;background:#fff;border-radius:10px}
 .lwr{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 0;text-align:left;font:inherit;color:inherit}.lwr span:nth-child(2){flex:1}.lwr small{display:block;color:#555}.lwr>b{color:var(--red);font-size:18px}
 .fq{display:flex;justify-content:space-between;align-items:center;margin:6px 0;min-height:34px}.rwhy{color:var(--red);font-size:13.5px;text-align:left!important;white-space:normal}
+/* v1.9.3 */
+.dia{border-top:1px solid var(--line);padding:9px 0}.dia .hl{display:flex;justify-content:space-between;margin-top:4px}.latebox{display:block;padding:7px 10px;border-radius:8px;background:#f1f4fa}.latebox.on{background:#fff3d6}.dh{white-space:nowrap}button.viol-tag{border:0;font:inherit;font-weight:800}
