@@ -311,3 +311,7 @@ tr.viol td { background: #fdecea; }
 .fq{display:flex;justify-content:space-between;align-items:center;margin:6px 0;min-height:34px}.rwhy{color:var(--red);font-size:13.5px;text-align:left!important;white-space:normal}
 /* v1.9.3 */
 .dia{border-top:1px solid var(--line);padding:9px 0}.dia .hl{display:flex;justify-content:space-between;margin-top:4px}.latebox{display:block;padding:7px 10px;border-radius:8px;background:#f1f4fa}.latebox.on{background:#fff3d6}.dh{white-space:nowrap}button.viol-tag{border:0;font:inherit;font-weight:800}
+/* v1.9.4 */
+.pico{display:inline-flex;gap:3px;vertical-align:-3px}.pico svg{width:26px;height:auto;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}.pico.dome{color:#0a7a35}.pico.bowl{color:#c00000}.pico .bl{stroke:#555;stroke-width:2}.chip.sel .pico{color:#fff}
+.colc rect.up{fill:#d32f2f}.colc rect.dn{fill:#0a7a35}.colc text{text-anchor:middle;font-size:13px}.colc .v{font-weight:800}.colc .v.up{fill:#c00000}.colc .v.dn{fill:#0a7a35}.colc .n{fill:#555;font-size:12px}.colc line{stroke:#888}
+.whys{max-height:46vh;overflow:auto}
