@@ -149,6 +149,38 @@ function obey(fills, barsOf, days) {
     return o; }).sort((a, b) => (a.d1 || '9') < (b.d1 || '9') ? 1 : -1);
 }
 function obeySum(A) { const K = A.filter(x => x.kept != null && (x.d1 || x.kept === false)), n = K.length, ok = K.filter(x => x.kept).length; let run = 0; for (const x of K) { if (!x.kept) break; run++; } return { n, ok, run, miss: A.filter(x => x.kept == null).length, bad: K.filter(x => !x.kept), diff: K.reduce((s, x) => s + (x.diff || 0), 0) }; }
-const api = { STOP, tick, stopPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
+/* v1.9.7 違規判斷（6 種）：一買一賣合成一筆，張數不管，只看「碰到 3% 停損會賠多少」
+ * fills＝DL.ledger 的 fills；c：{ plans, prevTd(d)→前一個交易日, dayPnl(d,t)→那天那檔損益, limitOf(d)→每日上限, disc, barsOf, days } */
+const VT = { noplan: '計畫外進場', late: '計畫是事後寫的', early: '09:30 前下單', afterwin: '賺錢隔天又做同一檔', stop: '碰停損沒出場', amount: '可能賠超過每日上限' };
+function episodes(fills) {
+  const E = [], cur = {}; for (const f of fills) { if (f.blocked) continue; const s = side(f.kind); let e = cur[f.t]; if (!e) { e = cur[f.t] = { t: f.t, dir: s < 0 ? 'short' : 'long', d0: f.date, d1: null, sh: 0, F: [], pnl: 0, V: [], risk: 0 }; E.push(e); } e.F.push(f); e.sh += s * f.shares; e.pnl += f.realized || 0; if (!e.sh) { e.d1 = f.date; delete cur[f.t]; } }
+  return E;
+}
+function judge(fills, c) {
+  const E = episodes(fills), Q = obey(fills, c.barsOf, c.days), H = {}, own = new Map(); E.forEach(e => e.F.forEach(f => own.set(f, e))); let day = null, lost = 0;
+  const op = (e, f) => (side(f.kind) < 0) === (e.dir === 'short'), add = (e, k) => { if (!e.V.includes(k)) e.V.push(k); };
+  for (const e of E) { const O = e.F.filter(f => op(e, f)), p = c.plans[e.d0], it = p && (p.items || []).find(x => x.t === e.t && x.act === 'open' && x.dir === e.dir);
+    if (!it || O.some(f => ['noplan', 'dir', 'reverse', 'max2', 'noshort'].includes(f.status))) add(e, 'noplan'); else if (p.late) add(e, 'late');
+    if (hm(O[0].time) && hm(O[0].time) < '09:30' && !(it && !p.late)) add(e, 'early');
+    if (e.t !== '0053' && c.dayPnl(c.prevTd(e.d0), e.t) > 0) add(e, 'afterwin');
+    const q = Q.find(x => x.t === e.t && x.d0 === e.d0 && Math.abs(x.pnl - e.pnl) < 1); e.obey = q ? q.kept : null; if (q && q.touch) e.touch = q.touch; if (q && q.kept === false) add(e, 'stop'); }
+  // 同時持有的一起算；當天已經賠掉的也佔額度；先賣掉的不佔
+  for (const f of fills) { const e = own.get(f); if (!e) continue; if (f.date !== day) { day = f.date; lost = 0; } const h = H[f.t] = H[f.t] || { q: 0, a: 0, dir: e.dir };
+    if (!op(e, f)) { h.a *= Math.max(0, 1 - f.shares / h.q); h.q -= f.shares; if (h.q <= 0) delete H[f.t]; lost += Math.max(0, -(f.realized || 0)); continue; }
+    h.q += +f.shares; h.a += f.price * f.shares; const own1 = x => { const y = H[x], av = y.a / y.q, z = sizing({ dir: y.dir, entry: av, stop: stopPrice(y.dir, av), limit: 1, lots: y.q / 1000, disc: c.disc, mode: 'day', etf: x === '0053' }); return z && !z.bad ? z.loss : 0; }, tot = Object.keys(H).reduce((a, x) => a + own1(x), 0) + lost; e.risk = Math.max(e.risk, own1(f.t)); if (tot > c.limitOf(f.date)) { add(e, 'amount'); e.riskAll = Math.max(e.riskAll || 0, tot); } }
+  E.forEach(e => { const o = e.F.filter(f => op(e, f)), x = e.F.filter(f => !op(e, f)), av = A => A.reduce((a, f) => a + f.price * f.shares, 0) / (A.reduce((a, f) => a + +f.shares, 0) || 1); e.q = o.reduce((a, f) => a + +f.shares, 0); e.pin = av(o); e.pout = x.length ? av(x) : null; e.V.sort((a, b) => Object.keys(VT).indexOf(a) - Object.keys(VT).indexOf(b)); });
+  return E;
+}
+/* 我的交易警示榜：groups＝對帳單＋之後成交（每天每檔每種做法一筆）；失敗率比平均高 10% 以上、至少 5 次才上榜（漲停買不回例外） */
+function board(groups, cal) {
+  const sum = A => A.reduce((a, g) => a + g.p, 0), G = groups.filter(g => g.p), base = G.length ? G.filter(g => g.p < 0).length / G.length : 0, C = [], hold = g => g.cat === '融資' || g.cat === '現股', nx = {}; cal.forEach((d, i) => { nx[d] = cal[i + 1]; });
+  const D = {}; G.forEach(g => { const k = g.d + '|' + g.t, o = D[k] = D[k] || { d: g.d, t: g.t, n: g.n, p: 0 }; o.p += g.p; });
+  const add = (k, name, A, o) => { const bad = A.filter(g => g.p < 0).sort((a, b) => a.d < b.d ? 1 : -1); if (A.length) C.push({ k, name, n: A.length, bad: bad.length, rate: bad.length / A.length, p: sum(A), last: bad[0] || null, ...o }); };
+  [...new Set(G.filter(g => g.t !== '0053').map(g => g.t))].forEach(t => { const A = G.filter(g => g.t === t && hold(g)); if (A.length) add('hold' + t, A[0].n + '買進留過夜', A, { t, mode: 'over', dir: 'long' }); });
+  add('limit', '放空遇漲停，買不回', G.filter(g => g.cat === '漲停買不回'), { dir: 'short', must: true }); add('margin', '用融資買進', G.filter(g => g.cat === '融資'), { dir: 'long', mode: 'over' }); add('shortsell', '融券留過夜', G.filter(g => g.cat === '融券'), { dir: 'short', mode: 'over' });
+  add('afterwin', '賺錢隔天，又做同一檔', Object.values(D).filter(x => x.p > 0 && D[nx[x.d] + '|' + x.t]).map(x => D[nx[x.d] + '|' + x.t]), {}); add('dayL', '先買後賣當沖', G.filter(g => g.cat === '當沖' && g.dir === 'L'), { dir: 'long', mode: 'day' }); add('dayS', '先賣後買當沖', G.filter(g => g.cat === '當沖' && g.dir === 'S'), { dir: 'short', mode: 'day' });
+  return { n: G.length, base, list: C.filter(x => x.p < 0 && (x.must || (x.n >= 5 && x.rate >= base + 0.1))).sort((a, b) => b.rate - a.rate || a.p - b.p).slice(0, 5) };
+}
+const api = { VT, episodes, judge, board, STOP, tick, stopPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLX = api;
 })(this);
