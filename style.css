@@ -326,3 +326,14 @@ tr.viol td { background: #fdecea; }
 .alertb{margin:10px 0;background:#fff4f2;border:2px solid #c62828;border-radius:14px;padding:10px 14px}.alertb summary{list-style:none;color:#1d2433;font-weight:400}.alertb summary::-webkit-details-marker{display:none}.alertb .ch b{color:#a01313;font-size:17px}.alertb .ch i{font-style:normal;color:#a01313}.alertb .ch i::after{content:'＋'}.alertb[open] .ch i::after{content:'－'}.alertb[open] .abl{display:none}
 .abl{display:flex;justify-content:space-between;padding:3px 0;font-size:16px}.abl b{color:#a01313}.abr{border-top:1px solid #eccfcb;padding:8px 0}.abr .hl{display:flex;justify-content:space-between}.few{font-size:12px;background:#eee;border-radius:6px;padding:1px 6px;margin-left:6px}.abq{font-weight:800;color:#a01313;margin-top:8px}
 .vh{margin-top:12px}.tc{border:1px solid #c5cdda;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fff}.tc.viol{border:2px solid #c62828;background:#fff4f2}.tc summary{list-style:none;color:#1d2433;font-weight:400}.tc summary::-webkit-details-marker{display:none}.tc .hl{display:flex;justify-content:space-between;gap:8px}.vts{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.vts span{background:#c62828;color:#fff;font-weight:700;font-size:13px;border-radius:6px;padding:2px 7px}.luck{color:#a01313;font-weight:800}.tf{border-top:1px solid #dfe3ea;padding:7px 0}.tc>.btn{margin:6px 0 0}
+/* v1.9.8 首頁字體縮小（說明文字 13px 不再縮） */
+.tools{grid-template-columns:repeat(3,1fr)}
+#main[data-p=home]{font-size:14px}
+#main[data-p=home] .card,#main[data-p=home] .alertb{padding:8px 11px;margin:7px 0}
+#main[data-p=home] .flow .ch b{font-size:15.5px}#main[data-p=home] .fs{min-height:42px}#main[data-p=home] .fs .ft b{font-size:14.5px}#main[data-p=home] .fs small,#main[data-p=home] .fs em{font-size:13px}
+#main[data-p=home] .fs.now{padding:9px 10px}#main[data-p=home] .fs.now .ft b{font-size:18px}#main[data-p=home] .fs.now small,#main[data-p=home] .fs.now em{font-size:13.5px}
+#main[data-p=home] .score{font-size:27px}#main[data-p=home] .score small,#main[data-p=home] .lh2 small{font-size:14px}#main[data-p=home] .lh2{font-size:30px}
+#main[data-p=home] .lh1,#main[data-p=home] .lh4,#main[data-p=home] .lsp,#main[data-p=home] .cmpl,#main[data-p=home] .card.early,#main[data-p=home] .abl{font-size:14.5px}#main[data-p=home] .lsp{padding:2px 0}
+#main[data-p=home] .alertb .ch b,#main[data-p=home] .ch b{font-size:15px}#main[data-p=home] .szn{font-size:13.5px}#main[data-p=home] .btn{font-size:14px}#main[data-p=home] .fbox{margin:7px 0}#main[data-p=home] .fbox>summary{font-size:14.5px;min-height:44px;padding:9px 12px}
+.hbtn{margin:7px 0;font-size:15px!important}
+#main[data-p=home] small{font-size:13px}#main[data-p=home] .score small,#main[data-p=home] .lh2 small{font-size:14px}

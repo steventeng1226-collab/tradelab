@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.9.7 */
+/* TradeLab 前端 v1.9.8 */
 'use strict';
-const APP_VERSION = '1.9.7';
+const APP_VERSION = '1.9.8';
 const $ = s => document.querySelector(s);
 const N = Object.assign({}, TL.NAMES, DL.NAMES);
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -118,6 +118,7 @@ function render() {
   $('#clock').textContent = `台 ${m.hm}｜越 ${tw2vn(m.hm)}`;
   renderStatus();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === st.page));
+  $('#main').dataset.p = st.page;
   $('#main').innerHTML = ({ home, decide, market, rules, perf, pdca, loss, hist, calc, kb })[st.page]();
   bindPage();
   setTimeout(loadBars, 0); setTimeout(lampAuto, 0);
@@ -194,7 +195,7 @@ function scoreCard() {
   if (!h) return `<div class="card"><b>歷史區還沒有資料</b><div>匯入券商對帳單後，會看到真實成績和圖表</div><button class="btn primary full" data-go="hist">去匯入 ›</button></div>`;
   return `<div class="card"><div class="muted">真實成績（已實現＋帳面）</div><div class="score ${ng(h.net == null ? h.view.total : h.net)}">${sgn(Math.round(h.net == null ? h.view.total : h.net))}<small> 元</small></div>
     <div>已實現 ${sgn(Math.round(h.view.total))}｜帳面 ${h.un == null ? '缺股價' : sgn(Math.round(h.un))}</div><div class="muted">最高曾到 ${wan(h.view.peak.cum)}（${sd(h.view.peak.d)}）｜對帳單 ${sd(h.from)}～${sd(h.to)}</div>${afterTxt(h)}
-    ${st.page === 'home' && h.cmp ? `<div class="cmpl">每筆都守 3% 停損：<b>${sgn(h.cmp.rule)}</b><br>${h.cmp.gain >= 0 ? '會多' : '會少'} <b>${wan(Math.abs(h.cmp.gain))}</b></div>` : ''}${st.page === 'home' ? '<button class="btn full" data-go="hist">看歷史分析 ›</button>' : ''}</div>`;
+    ${st.page === 'home' && h.cmp ? `<div class="cmpl">每筆都守 3% 停損：<b>${sgn(h.cmp.rule)}</b><br>${h.cmp.gain >= 0 ? '會多' : '會少'} <b>${wan(Math.abs(h.cmp.gain))}</b></div>` : ''}</div>`;
 }
 const ACCT = { '普通': '現股', '融資': '融資', '融券': '融券' };
 function posCard() {
@@ -667,8 +668,8 @@ function home() {
   if (String(m.cfg.dPaused) === 'true') warns.push('D 組暫停中');
   if (st.data.offline) warns.push('顯示上次資料，正在更新');
   const hold = m.dAct.open.length ? m.dAct.open.map(o => `<div>${N[o.t]} ${DIRN[o.dir]} ${lotsTxt(o.sh)} 張｜均價 ${o.avg.toFixed(2)}｜收盤 ${o.close == null ? '—' : o.close}｜停損 ${o.stop.toFixed(1)}</div>`).join('') : '沒有持股';
-  const cd = m.sig.cond, tools = `<div class="tools"><button class="btn" data-go="market">市場行情</button><button class="btn" data-go="calc">算停損</button><button class="btn" data-go="hist">歷史區</button><button class="btn" data-go="kb">知識庫</button></div>`;
-  return earlyNote() + flowCard() + boardCard() + task + checkCard() + (sigNow() ? lampCard(false) : '') + (cd ? condCard() : '') + (warns.length ? `<div class="card warn"><b>⚠ ${warns.map(esc).join('｜')}</b></div>` : '') + scoreCard() + (m.hist && !m.hist.pos.length ? '' : posCard()) + lossHero() + tools +
+  const cd = m.sig.cond, tools = `<div class="tools"><button class="btn" data-go="market">市場行情</button><button class="btn" data-go="calc">算停損</button><button class="btn" data-go="kb">知識庫</button></div>`;
+  return earlyNote() + flowCard() + '<button class="btn primary full hbtn" data-go="hist">歷史區 ›</button>' + boardCard() + task + checkCard() + (sigNow() ? lampCard(false) : '') + (cd ? condCard() : '') + (warns.length ? `<div class="card warn"><b>⚠ ${warns.map(esc).join('｜')}</b></div>` : '') + scoreCard() + (m.hist && !m.hist.pos.length ? '' : posCard()) + lossHero() + tools +
     fbox('hnote', '今天的提醒', patAlert() + riskLine() + modeBadCard() + invalLine() + (cd ? '' : condCard())) + fbox('hexp', '實驗進度和各組帳戶', timeline + disc + accts) +
     (m.hist ? '' : `<div class="card"><b>我的持股（真實）</b>${hold}<div class="muted">停損只提醒，不會自動平倉</div></div>`) + `<div class="muted foot">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '—')}</div>`;
 }
