@@ -112,11 +112,21 @@ var TLH = (function () {
     return { rows, need: F.need, from: tdays[0], to: tdays[tdays.length - 1], total: c, daily, peak, low, monthly, groups, cost: sum(rows.map(r => r.f + r.x)), tdays: tdays.length, all: S(groups), byCat: tab(g => g.cat), byStock: tab(g => g.n), byDir: tab(g => g.dir || '?'), same: S(same), over: S(over), big, bigSum: sum(big.map(x => x.p)), oth: S(oth), afterWin: stat(aw), afterLoss: stat(al), dayT: tp, lastAmt: amt };
   }
   /* v1.6.0 守紀律 vs 實際：b＝build 結果（含 pos、un），disc＝calc().disc，closeOf(t)＝最新收盤，last＝最新日 */
-  function compare(b, disc, closeOf, fee, last) {
+  // v1.9.5 對帳單＋之後的 App 成交合起來看（畫面用）；原本的統計不動
+  function extend(h, L) {
+    const groups = h.groups.concat(L), D = {}; h.daily.forEach(x => { D[x.d] = x.p; }); L.forEach(g => { D[g.d] = (D[g.d] || 0) + g.p; });
+    let c = 0; const daily = Object.keys(D).sort().map(d => { c += D[d]; return { d, p: D[d], cum: c }; }); let peak = daily[0] || null, low = null; daily.forEach(x => { if (x.cum > peak.cum) peak = x; }); daily.forEach(x => { if (x.d > peak.d && (!low || x.cum < low.cum)) low = x; });
+    const ms = [...new Set(daily.map(x => x.d.slice(0, 7)))], monthly = ms.map(m => { const x = daily.filter(z => z.d.slice(0, 7) === m), o = h.monthly.find(z => z.m === m); return { m, p: sum(x.map(z => z.p)), up: x.filter(z => z.p > 0).length, down: x.filter(z => z.p < 0).length, worst: x.reduce((a, b) => b.p < a.p ? b : a), n: groups.filter(g => g.d.slice(0, 7) === m).length, amt: o ? o.amt : null }; });
+    const tab = (A, f) => { const M = by(A, f); return Object.keys(M).map(k => ({ k, ...stat(M[k].map(x => x.p)) })).sort((a, b) => b.total - a.total); };
+    h.view = { groups, daily, monthly, peak, low, total: c, byStock: tab(groups, g => g.n), byCat: tab(groups, g => g.cat), split: (f, v, g) => tab(groups.filter(x => f(x) === v), g) }; return h;
+  }
+  function compare(b, disc, closeOf, fee, last, after) {
     if (!disc || !disc.hits || b.un == null) return null;
     const act = {}, rule = {}, add = (o, d, v) => { o[d] = (o[d] || 0) + v; }; b.daily.forEach(x => { add(act, x.d, x.p); add(rule, x.d, x.p); }); add(act, last, b.un); add(rule, last, b.un);
     const H = disc.hits.map(h => {
-      let a = h.act, k = 1; if (h.open) { const P = b.pos.find(x => x.k === h.open), c = closeOf(h.t); if (!P || c == null) return null; k = Math.min(1, P.q / disc.openQ[h.open]); a = unreal({ dir: h.dir < 0 ? 'short' : 'long', q: h.q, cost: h.dir < 0 ? h.px * h.q : h.px * h.q * (1 + 0.001425 * fee) }, c, fee) * k; }
+      let a = h.act, k = 1; if (h.open) { const P = b.pos.find(x => x.k === h.open), c = closeOf(h.t), [t0, a0] = h.open.split('|'), Z = (after || []).filter(g => g.t === t0 && g.cat === (a0 === '普通' ? '現股' : a0) && g.dir === (h.dir < 0 ? 'S' : 'L')); if (c == null || (!P && !Z.length)) return null;
+        if (Z.length) { const w = h.q / disc.openQ[h.open], sold = sum(Z.map(g => g.p)) * w, left = P ? unreal(P, c, fee) * w : 0, a1 = sold + left; Z.forEach(g => add(rule, g.d, -g.p * w)); if (left) add(rule, last, -left); add(rule, h.hit, h.rule); return { ...h, act: a1, rule: h.rule, diff: h.rule - a1 }; }   // v1.9.5 對帳單之後已賣掉的，用實際賣出的金額比
+        k = Math.min(1, P.q / disc.openQ[h.open]); a = unreal({ dir: h.dir < 0 ? 'short' : 'long', q: h.q, cost: h.dir < 0 ? h.px * h.q : h.px * h.q * (1 + 0.001425 * fee) }, c, fee) * k; }
       const r = h.rule * k; add(rule, h.open ? last : h.end, -a); add(rule, h.hit, r); return { ...h, act: a, rule: r, diff: r - a };
     }).filter(Boolean);
     const ds = Object.keys({ ...act, ...rule }).sort(); let ca = 0, cr = 0; const series = ds.map(d => { ca += act[d] || 0; cr += rule[d] || 0; return { d, a: ca, r: cr }; });
@@ -153,6 +163,6 @@ var TLH = (function () {
     return first;
   }
   const row = r => ({ d: r[0], k: r[1], t: r[2], n: r[3], q: r[4], p: r[5], a: r[6], f: r[7], x: r[8], g: r[9], c: r[10] }), arr = r => [r.d, r.k, r.t, r.n, r.q, r.p, r.a, r.f, r.x, r.g, r.c];
-  return { row, arr, fromTable, fix, calc, build, compare, positions, holdAt, unreal, readXlsx, stat, catOf, isBuy };
+  return { row, arr, fromTable, fix, calc, build, extend, compare, positions, holdAt, unreal, readXlsx, stat, catOf, isBuy };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TLH;

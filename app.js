@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.9.4 */
+/* TradeLab 前端 v1.9.5 */
 'use strict';
-const APP_VERSION = '1.9.4';
+const APP_VERSION = '1.9.5';
 const $ = s => document.querySelector(s);
 const N = Object.assign({}, TL.NAMES, DL.NAMES);
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -157,11 +157,13 @@ function shortGate(it, i) {
 }
 // ---------- v1.5.0 歷史區 ----------
 const P0 = x => x == null ? '—' : Math.round(x * 100) + '%', sgn = v => (v > 0 ? '+' : '') + minus(v), sd = d => d.slice(5).replace('-', '/'), ng = v => v < 0 ? 'ng' : '';
+// v1.9.5 對帳單之後的成交已經算進來，說清楚哪些是估算
+const afterTxt = h => { const A = h.after.list, D = [...new Set(A.map(g => g.d))].sort(); return A.length ? `<div class="muted">對帳單之後（${D.length > 1 ? sd(D[0]) + '～' : ''}${sd(D[D.length - 1])}）已加 <b>${sgn(Math.round(h.after.p))}</b>，${h.after.est ? 'App 估算，匯入新對帳單會換成券商金額' : '和券商金額對過'}</div>` : h.later ? `<div class="muted">對帳單之後 App 記了 ${h.later} 筆，還沒有結算</div>` : ''; };
 function scoreCard() {
   const m = st.m, h = m.hist; if (!m.stmtReady) return `<div class="card warn"><b>歷史區</b><div>後端更新到 v1.5.0 並執行一次 setup 後出現</div></div>`;
   if (!h) return `<div class="card"><b>歷史區還沒有資料</b><div>匯入券商對帳單後，會看到真實成績和圖表</div><button class="btn primary full" data-go="hist">去匯入 ›</button></div>`;
-  return `<div class="card"><div class="muted">真實成績（已實現＋帳面）</div><div class="score ${ng(h.net == null ? h.total : h.net)}">${sgn(h.net == null ? h.total : h.net)}<small> 元</small></div>
-    <div>已實現 ${sgn(h.total)}｜帳面 ${h.un == null ? '缺股價' : sgn(Math.round(h.un))}</div><div class="muted">最高曾到 ${wan(h.peak.cum)}（${sd(h.peak.d)}）｜對帳單 ${sd(h.from)}～${sd(h.to)}${h.later ? `；之後 App 記了 ${h.later} 筆，要匯入新對帳單才會算進已實現` : ''}</div>
+  return `<div class="card"><div class="muted">真實成績（已實現＋帳面）</div><div class="score ${ng(h.net == null ? h.view.total : h.net)}">${sgn(Math.round(h.net == null ? h.view.total : h.net))}<small> 元</small></div>
+    <div>已實現 ${sgn(Math.round(h.view.total))}｜帳面 ${h.un == null ? '缺股價' : sgn(Math.round(h.un))}</div><div class="muted">最高曾到 ${wan(h.view.peak.cum)}（${sd(h.view.peak.d)}）｜對帳單 ${sd(h.from)}～${sd(h.to)}</div>${afterTxt(h)}
     ${st.page === 'home' && h.cmp ? `<div class="cmpl">每筆都守 3% 停損：<b>${sgn(h.cmp.rule)}</b><br>${h.cmp.gain >= 0 ? '會多' : '會少'} <b>${wan(Math.abs(h.cmp.gain))}</b></div>` : ''}${st.page === 'home' ? '<button class="btn full" data-go="hist">看歷史分析 ›</button>' : ''}</div>`;
 }
 const ACCT = { '普通': '現股', '融資': '融資', '融券': '融券' };
@@ -449,8 +451,8 @@ function cumChart(D) {
   let mo = ''; D.forEach((x, i) => { if (x.d.slice(0, 7) !== mo) { mo = x.d.slice(0, 7); g += T(Math.min(X(i), x1 - 20), H - 8, +mo.slice(5) + '月'); } });
   g += `<polyline points="${v.map((z, i) => X(i).toFixed(1) + ',' + Y(z).toFixed(1)).join(' ')}" fill="none" stroke="#0040b0" stroke-width="2" stroke-linejoin="round"/>`;
   const mk = (p, c, up) => { const i = D.indexOf(p); if (i < 0) return; const a = X(i) < 100 ? 'start' : X(i) > 270 ? 'end' : up ? 'middle' : 'end'; g += `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.cum).toFixed(1)}" r="4.5" fill="${c}" stroke="#fff"/>` + T(X(i) + (up ? 0 : -8), Y(p.cum) + (up ? -9 : 4), sd(p.d) + ' ' + (p.cum / 1e4).toFixed(1) + '萬', a); };
-  mk(h.peak, '#0040b0', true); if (h.low) mk(h.low, '#c00000', false);
-  return `<svg class="dchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="累計已實現：最高 ${wan(h.peak.cum)}，最新 ${wan(h.total)}">${g}</svg>`;
+  mk(h.view.peak, '#0040b0', true); if (h.view.low) mk(h.view.low, '#c00000', false);
+  return `<svg class="dchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="累計已實現：最高 ${wan(h.view.peak.cum)}，最新 ${wan(h.view.total)}">${g}</svg>`;
 }
 function barList(A, f) { const mx = Math.max(...A.map(x => Math.abs(x.v))) || 1; return `<div class="bars">${A.map(x => `<div class="br"><span>${esc(x.k)}</span><span class="bt"><i class="${x.v < 0 ? 'n' : 'p'}" style="width:${(Math.abs(x.v) / mx * 50).toFixed(1)}%"></i></span><b class="${ng(x.v)}">${f(x.v)}</b></div>`).join('')}</div>`; }
 // v1.9.4 每月損益直式柱狀圖
@@ -459,8 +461,19 @@ function colChart(A) {
   return `<svg class="dchart colc" viewBox="0 0 ${W} ${H}" role="img" aria-label="每月已實現：${A.map(a => a.k + ' ' + w1(a.v)).join('，')}">${A.map((a, i) => { const cx = x0 + w * (i + 0.5), h = Math.max(1.5, Math.abs(a.v) * k), y = a.v < 0 ? Z : Z - h, c = a.v < 0 ? 'dn' : 'up'; return `<rect class="${c}" x="${(cx - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2"/><text class="v ${c}" x="${cx.toFixed(1)}" y="${(a.v < 0 ? y + h + 14 : y - 5).toFixed(1)}">${w1(a.v)}</text><text class="m" x="${cx.toFixed(1)}" y="${H - 22}">${a.k}</text><text class="n" x="${cx.toFixed(1)}" y="${H - 6}">${a.n} 筆</text>`; }).join('')}<line x1="0" x2="${W}" y1="${Z.toFixed(1)}" y2="${Z.toFixed(1)}"/></svg>`;
 }
 function monthCard(h) {
-  const mo = h.monthly.filter(x => x.up + x.down).slice(-12), n = m => h.groups.filter(g => g.d.slice(0, 7) === m).length, tot = mo.reduce((a, x) => a + x.p, 0); if (!mo.length) return '';
-  return `<div class="card tight"><div class="ch"><b>每月已實現</b><b class="${cls(tot)}">合計 ${sgn(Math.round(tot))}</b></div>${colChart(mo.map(x => ({ k: +x.m.slice(5) + '月', v: x.p, n: n(x.m) })))}<div class="muted">對帳單到 ${sd(h.to)}。同一天、同一檔、同一種做法算一筆</div><table class="cmp nw"><tr><th>月</th><th>賺/賠天</th><th>最慘一天</th><th>平常一天進場</th></tr>${mo.map(x => `<tr><td>${+x.m.slice(5)}月</td><td>${x.up}/${x.down}</td><td class="${ng(x.worst.p)}">${minus(x.worst.p)}</td><td>${wan(x.amt)}</td></tr>`).join('')}</table><div class="muted">交易 ${h.tdays} 天，手續費和稅共 ${money(h.cost)}</div></div>`;
+  const mo = h.view.monthly.slice(-12), tot = mo.reduce((a, x) => a + x.p, 0); if (!mo.length) return '';
+  return `<div class="card tight"><div class="ch"><b>每月已實現</b><b class="${cls(tot)}">合計 ${sgn(Math.round(tot))}</b></div>${colChart(mo.map(x => ({ k: +x.m.slice(5) + '月', v: x.p, n: x.n })))}<div class="muted">對帳單到 ${sd(h.to)}。同一天、同一檔、同一種做法算一筆</div>${afterTxt(h)}<table class="cmp nw"><tr><th>月</th><th>賺/賠天</th><th>最慘一天</th><th>平常一天進場</th></tr>${mo.map(x => `<tr><td>${+x.m.slice(5)}月</td><td>${x.up}/${x.down}</td><td class="${ng(x.worst.p)}">${minus(x.worst.p)}</td><td>${x.amt == null ? '—' : wan(x.amt)}</td></tr>`).join('')}</table><div class="muted">對帳單內交易 ${h.tdays} 天，手續費和稅共 ${money(h.cost)}</div></div>`;
+}
+// v1.9.5 各股盈虧、做法盈虧：長條圖，點一下看細項
+function splitCard(h, id, title, L, f, g, foot) {
+  const mx = Math.max(...L.map(x => Math.abs(x.total))) || 1, bar = (v, m) => `<span class="bt"><i class="${v < 0 ? 'dn' : 'up'}" style="${v < 0 ? 'right' : 'left'}:50%;width:${(Math.abs(v) / m * 50).toFixed(1)}%"></i></span>`, V = v => (v > 0 ? '+' : v < 0 ? '−' : '') + (Math.abs(v) / 1e4).toFixed(1) + '萬';
+  const row = x => x.sum ? `<div class="spr sum"><span><b>${x.k}</b></span><span></span><b class="${cls(x.total)}">${V(x.total)}</b></div>` : `<details class="spl" data-fold="${id + esc(x.k)}" ${st.fOpen && st.fOpen[id + x.k] ? 'open' : ''}><summary class="spr"><span><b>${esc(x.k)}</b><small>${x.n} 筆・勝 ${P0(x.rate)}</small></span>${bar(x.total, mx)}<b class="${cls(x.total)}">${V(x.total)}</b></summary><div class="spd">${h.view.split(f, x.k, g).map(y => `<div class="spi"><span>${esc(y.k)}</span><small>${y.n} 筆・勝 ${P0(y.rate)}</small><b class="${cls(y.total)}">${sgn(Math.round(y.total))}</b></div>`).join('')}${avgLine(h, f, x.k)}${x.n < 10 ? '<div class="muted">不到 10 筆，一筆就會改變結果，只當提醒</div>' : ''}</div></details>`;
+  return `<div class="card tight"><div class="ch"><b>${title}</b><span class="muted">點一下看細項</span></div>${L.map(row).join('')}${foot || ''}</div>`;
+}
+function avgLine(h, f, k) { const P = h.view.groups.filter(g => f(g) === k).map(g => g.p), a = P.filter(x => x > 0), b = P.filter(x => x < 0), av = A => A.reduce((s, x) => s + x, 0) / A.length; return `<div class="muted">平均賺一次 ${a.length ? money(av(a)) : '—'}｜平均賠一次 ${b.length ? money(-av(b)) : '—'}</div>`; }
+function splitCards(h) {
+  const by = Object.fromEntries(h.view.byCat.map(x => [x.k, x])), L = [], no = by['漲停買不回']; if (by['當沖']) L.push(by['當沖']); if (no) { L.push(no); if (by['當沖']) L.push({ sum: true, k: '當沖實際', total: by['當沖'].total + no.total }); } L.push(...['現股', '融券', '融資'].filter(k => by[k]).map(k => by[k]));
+  return splitCard(h, 'ss', '各股盈虧', h.view.byStock, g => g.n, g => g.cat) + splitCard(h, 'sc', '做法盈虧', L, g => g.cat, g => g.n, no ? '<div class="muted">漲停買不回也是當沖造成的，所以要一起看</div>' : '');
 }
 function statTable(A, name) { return `<table class="cmp nw"><tr><th>${name}</th><th>次數</th><th>勝率</th><th>盈虧比</th><th>合計</th></tr>${A.map(x => `<tr><td>${esc(x.k)}</td><td>${x.n}</td><td>${P0(x.rate)}</td><td>${x.pay == null ? '—' : x.pay.toFixed(2)}</td><td class="${ng(x.total)}">${minus(x.total)}</td></tr>`).join('')}</table>`; }
 const rowsOf = g => st.m.hist.rows.filter(r => r.d === g.d && r.t === g.t && TLH.catOf(r) === g.cat), wavg = A => { const q = A.reduce((s, r) => s + r.q, 0); return q ? A.reduce((s, r) => s + r.p * r.q, 0) / q : null; };
@@ -487,11 +500,11 @@ function hist() {
   const say = (d, t, n) => { const id = d + '|' + t; return `<label>當時的想法（${esc(n)}）</label><div class="sayr"><input data-say="${id}" maxlength="200" value="${esc(TH[id] || '')}" placeholder="例如：今天不該太快進場"><button class="btn small" data-saysave="${id}">存</button></div>`; };
   const big = h.big.map(x => { const bad = x.parts.filter(g => g.p < 0), ts = [...new Set(bad.map(g => g.t))]; return `<details class="lrow" data-hday="${x.d}" ${st.hOpen && st.hOpen[x.d] ? 'open' : ''}><summary><span class="ld">${sd(x.d)}</span><span class="ln"><b>${[...new Set(bad.map(g => esc(g.n)))].join('、')}</b><small>${[...new Set(bad.map(g => g.cat))].join('、')}</small></span><span class="lp ng">${minus(x.p)}</span></summary>${st.hOpen && st.hOpen[x.d] ? x.parts.map(part).join('') + ts.map(t => say(x.d, t, bad.find(g => g.t === t).n)).join('') : ''}</details>`; }).join('');
   const fold = (k, title, body) => `<details class="card tight fold" data-fold="${k}" ${st.fOpen && st.fOpen[k] ? 'open' : ''}><summary><b>${title}</b></summary>${body}</details>`;
-  return monthCard(h) + scoreCard() + cmpCard() + obeyCard() + (h.need.length ? `<div class="card warn"><b>⚠ 缺強制買回金額：${h.need.map(x => sd(x.d) + ' ' + esc(x.n)).join('、')}</b><div>這幾筆還沒算進成績，請重新匯入對帳單並填券商通知單的金額</div></div>` : '') +
-    `<div class="card tight"><b>累計已實現</b>${cumChart(h.daily)}${h.low ? `<div class="muted">從 ${wan(h.peak.cum)} 掉到 ${wan(h.low.cum)}，吐回 ${wan(h.peak.cum - h.low.cum)}</div>` : ''}</div>
+  return monthCard(h) + splitCards(h) + scoreCard() + cmpCard() + obeyCard() + (h.need.length ? `<div class="card warn"><b>⚠ 缺強制買回金額：${h.need.map(x => sd(x.d) + ' ' + esc(x.n)).join('、')}</b><div>這幾筆還沒算進成績，請重新匯入對帳單並填券商通知單的金額</div></div>` : '') +
+    `<div class="card tight"><b>累計已實現</b>${cumChart(h.view.daily)}${h.view.low ? `<div class="muted">從 ${wan(h.view.peak.cum)} 掉到 ${wan(h.view.low.cum)}，吐回 ${wan(h.view.peak.cum - h.view.low.cum)}</div>` : ''}</div>
     <div class="card tight"><b>當天結束，還是留過夜</b>${barList([{ k: '當天結束', v: h.same.total }, { k: '留過夜', v: h.over.total }], v => sgn(v))}<div class="muted">留過夜 ${h.over.n} 次，勝率 ${P0(h.over.rate)}，含漲停買不回</div></div>
     <div class="card tight"><div class="ch"><b>單日賠超過 5 萬</b><span class="muted">${h.big.length} 天，共 ${wan(h.bigSum)}</span></div>${big || '<div class="muted">沒有</div>'}</div>` +
-    fold('win', '勝率和盈虧比', `<div>全部 ${h.all.n} 次：勝率 <b>${P0(h.all.rate)}</b>，盈虧比 <b>${h.all.pay == null ? '—' : h.all.pay.toFixed(2)}</b>${h.all.even ? `（要 ${P0(h.all.even)} 才打平）` : ''}</div><div class="muted">盈虧比＝平均賺 ÷ 平均賠，大於 1 才是賺大賠小</div>${statTable(h.byCat, '方式')}${statTable(h.byDir.map(x => ({ ...x, k: D[x.k] })), '順序')}<div class="muted">順序是用開盤價、收盤價和 5 分 K 推算的</div>${statTable(h.byStock, '股票')}`) +
+    fold('win', '勝率和盈虧比', `<div>全部 ${h.all.n} 次：勝率 <b>${P0(h.all.rate)}</b>，盈虧比 <b>${h.all.pay == null ? '—' : h.all.pay.toFixed(2)}</b>${h.all.even ? `（要 ${P0(h.all.even)} 才打平）` : ''}</div><div class="muted">盈虧比＝平均賺 ÷ 平均賠，大於 1 才是賺大賠小</div>${statTable(h.byDir.map(x => ({ ...x, k: D[x.k] })), '順序')}<div class="muted">順序是用開盤價、收盤價和 5 分 K 推算的</div>`) +
     fold('next', '賺錢後，隔天再做同一檔', statTable([{ ...h.afterWin, k: '前一天賺' }, { ...h.afterLoss, k: '前一天賠' }], '隔天結果') + '<div class="muted">次數不多，只當提醒</div>') + imp + back;
 }
 async function ensureBars(keys) {
@@ -694,17 +707,17 @@ function holdersCard() {
     <div class="hl muted"><span>千張以上 ${h.p1000.toFixed(2)}%</span><span>股東 ${h.people.toLocaleString('zh-TW')} 人（${pp(h.dPeople)}）</span></div></div>`).join('')}
   <div class="muted">大戶＝持股 400 張以上，含外資、投信、ETF。每檔的線各自放大，只看方向，不要三檔互比。每週六更新，是落後指標</div></div>`;
 }
-function spark(v) {
+function spark(v, chg) {   // v1.9.5 顏色跟著當天漲跌，形狀是近 20 天
   if (!v || v.length < 2) return '<svg class="spk" viewBox="0 0 80 26"></svg>';
   const lo = Math.min(...v), hi = Math.max(...v), W = 80, H = 26, k = hi > lo ? (H - 4) / (hi - lo) : 0;
   const pts = v.map((y, i) => (i * W / (v.length - 1)).toFixed(1) + ',' + (H - 2 - (y - lo) * k).toFixed(1)).join(' ');
-  const c = v[v.length - 1] >= v[0] ? '#d23a3a' : '#1b8a4b';
+  const c = chg > 0 ? '#d23a3a' : chg < 0 ? '#1b8a4b' : '#8a8f98';
   return `<svg class="spk" viewBox="0 0 80 26" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
 function mkRow(x, sub) {
   if (!x || x.error) return `<div class="mk"><div class="mn"><b>${esc(x ? x.name : '')}</b><span>${esc(sub || '')}</span></div><div class="mp muted">${x && x.error ? '抓取失敗' : '—'}</div></div>`;
   const d = x.prev ? x.close - x.prev : null;
-  return `<div class="mk"><div class="mn"><b>${esc(x.name)}</b><span>${esc(sub)}・${twTime(x.time)}</span></div>${x.spark ? spark(x.spark) : '<span class="spk"></span>'}
+  return `<div class="mk"><div class="mn"><b>${esc(x.name)}</b><span>${esc(sub)}・${twTime(x.time)}</span></div>${x.spark ? spark(x.spark, x.chg) : '<span class="spk"></span>'}
     <div class="mp ${cls(x.chg)}">${fmtPx(x.close)}</div><div class="mc ${cls(x.chg)}">${pct(x.chg, 2)}<br>${d == null ? '' : (d >= 0 ? '+' : '') + fmtPx(Math.round(d * 100) / 100)}</div></div>`;
 }
 function market() {
@@ -846,6 +859,7 @@ function fillsCard() {
 }
 // v1.9.2 對不起來時，直接說缺什麼
 function reconWhy(r) {
+  if (r.old) { const P = ((st.m.hist || {}).pos || []).filter(o => o.t === r.t); return P.length ? `App 還留著 ${P.map(o => `${ACCT[o.a]} ${lotsTxt(o.q)} 張`).join('、')}，如果已經賣掉，就是少輸入這筆` : '張數都賣完了但金額不同，請檢查價格，或券商金額是不是同一檔全部加總'; }
   const F = st.m.dAct.fills.filter(f => f.date === r.date && f.t === r.t && !f.blocked), q = s => F.filter(f => (/買/.test(f.kind) ? 1 : -1) === s).reduce((a, f) => a + +f.shares, 0), b = q(1), s = q(-1); if (!F.length) return `${N[r.t]}還沒輸入成交，請傳這天的委託明細`;
   const o = st.m.dAct.open.find(x => x.t === r.t); if (o && o.dir === 'short' && s > b) return `還缺買回 ${lotsTxt(s - b)} 張，請傳「現買」的委託明細`; if (o && o.dir === 'long' && b > s) return `還缺賣出 ${lotsTxt(b - s)} 張，請傳「現賣」的委託明細`; return '買賣都有了但金額不同，請檢查價格、張數，或券商金額是不是同一檔全部加總';
 }
@@ -857,8 +871,8 @@ function reconCard() {
   <label>券商損益（元）<input id="rAmt" type="number" inputmode="numeric" placeholder="75526 或 -19800"></label></div>
   <button class="btn full" id="rSave">比對</button>
   ${todays.length ? `<div class="muted">App 算的已實現：${todays.join('｜')}</div>` : ''}
-  ${R.length ? `<table class="cmp"><tr><th>日期</th><th>標的</th><th>券商</th><th>App</th><th>差</th><th></th></tr>${R.map(r => `<tr><td>${r.date.slice(5)}</td><td>${N[r.t]}</td><td>${money(r.broker)}</td><td>${r.old ? '—' : money(r.app)}</td><td class="${r.ok ? 'ok' : 'ng'}">${r.old ? '不用對' : r.ok ? '✔' : money(r.diff)}</td><td><button class="btn small" data-rdel="${r.date}|${r.t}">刪</button></td></tr>${r.ok ? '' : `<tr><td colspan="6" class="rwhy">⚠ ${reconWhy(r)}</td></tr>`}`).join('')}</table>` : ''}
-  <div class="muted">差 1 元以內打勾。同一天同一檔只看最新一筆；「刪」只刪對帳，不會刪成交</div></details>`;
+  ${R.length ? `<table class="cmp"><tr><th>日期</th><th>標的</th><th>券商</th><th>App</th><th>差</th><th></th></tr>${R.map(r => `<tr><td>${r.date.slice(5)}</td><td>${N[r.t]}</td><td>${money(r.broker)}</td><td>${r.unk ? '—' : (r.old ? '約 ' : '') + money(Math.round(r.app))}</td><td class="${r.ok ? 'ok' : 'ng'}">${r.unk ? '看對帳單' : r.ok ? '✔ 完整' : '差 ' + money(Math.round(r.diff))}</td><td><button class="btn small" data-rdel="${r.date}|${r.t}">刪</button></td></tr>${r.ok ? '' : `<tr><td colspan="6" class="rwhy">⚠ ${reconWhy(r)}</td></tr>`}`).join('')}</table>` : ''}
+  <div class="muted">「✔ 完整」＝買賣都輸入了，金額也對。App 開始前買的用估算比，差一點利息沒關係。同一天同一檔只看最新一筆；「刪」只刪對帳，不會刪成交</div></details>`;
 }
 async function submitPlan() {
   const m = st.m, f = st.form;
