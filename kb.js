@@ -1,8 +1,8 @@
-/* TradeLab 知識庫 v1.9.1（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
+/* TradeLab 知識庫 v1.9.10（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
 (function (root) {
 'use strict';
 const CATS = { market: '市場統計', mine: '我的紀錄', none: '驗證過沒用', note: '我的心得' };
-const TRIG = [['', '不跳出'], ['any', '每次下單'], ['short', '放空時'], ['long', '買進時'], ['day', '當沖時'], ['over', '留倉時'], ['margin', '用融資時'], ['dome2', '兩天倒U時'], ['bowl2', '兩天碗狀時'], ['soxdn', '費半大跌時']];
+const TRIG = [['', '不跳出'], ['any', '每次下單'], ['short', '放空時'], ['long', '買進時'], ['day', '當沖時'], ['over', '留倉時'], ['margin', '用融資時'], ['dome2', '兩天倒U時'], ['bowl2', '兩天碗狀時'], ['soxdn', '費半大跌時'], ['touchup', '當天碰過漲停時'], ['touchdn', '當天碰過跌停時']];
 const M = v => (v < 0 ? '−' : '+') + Math.abs(Math.round(v)).toLocaleString('zh-TW'), P = x => Math.round(x * 100) + '%';
 // 從對帳單自動算的卡片：匯入新對帳單就會跟著更新
 function live(h, forced) {

@@ -149,9 +149,9 @@ function obey(fills, barsOf, days) {
     return o; }).sort((a, b) => (a.d1 || '9') < (b.d1 || '9') ? 1 : -1);
 }
 function obeySum(A) { const K = A.filter(x => x.kept != null && (x.d1 || x.kept === false)), n = K.length, ok = K.filter(x => x.kept).length; let run = 0; for (const x of K) { if (!x.kept) break; run++; } return { n, ok, run, miss: A.filter(x => x.kept == null).length, bad: K.filter(x => !x.kept), diff: K.reduce((s, x) => s + (x.diff || 0), 0) }; }
-/* v1.9.7 違規判斷（6 種）：一買一賣合成一筆，張數不管，只看「碰到 3% 停損會賠多少」
+/* v1.9.7 違規判斷（v1.9.10 起 7 種，碰過漲停在 disc.js 判斷）：一買一賣合成一筆，張數不管，只看「碰到 3% 停損會賠多少」
  * fills＝DL.ledger 的 fills；c：{ plans, prevTd(d)→前一個交易日, dayPnl(d,t)→那天那檔損益, limitOf(d)→每日上限, disc, barsOf, days } */
-const VT = { noplan: '計畫外進場', late: '計畫是事後寫的', early: '09:30 前下單', afterwin: '賺錢隔天又做同一檔', stop: '碰停損沒出場', amount: '可能賠超過每日上限' };
+const VT = { noplan: '計畫外進場', late: '計畫是事後寫的', early: '09:30 前下單', afterwin: '賺錢隔天又做同一檔', touch: '碰過漲停還放空', stop: '碰停損沒出場', amount: '可能賠超過每日上限' };
 function episodes(fills) {
   const E = [], cur = {}; for (const f of fills) { if (f.blocked) continue; const s = side(f.kind); let e = cur[f.t]; if (!e) { e = cur[f.t] = { t: f.t, dir: s < 0 ? 'short' : 'long', d0: f.date, d1: null, sh: 0, F: [], pnl: 0, V: [], risk: 0 }; E.push(e); } e.F.push(f); e.sh += s * f.shares; e.pnl += f.realized || 0; if (!e.sh) { e.d1 = f.date; delete cur[f.t]; } }
   return E;

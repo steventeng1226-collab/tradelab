@@ -46,9 +46,9 @@ const weekday = d => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.sl
 
 function build(data, now) {
   now = now || nowTW();
-  const cfg = data.config || {}, user = data.user || { decisions: [], reviews: [], eps: [] };
+  const cfg = data.config || {}; let user = data.user || { decisions: [], reviews: [], eps: [] };
   const capital = +cfg.capital || 1500000, start = String(cfg.start || '2027-01-04'), trialStart = String(cfg.trialStart || '2026-12-21');
-  const holidays = new Set(String(cfg.holidays || '').split(',').map(x => x.trim()).filter(Boolean));
+  const holidays = new Set(String(cfg.holidays || '').split(',').map(x => x.trim()).filter(Boolean).concat('2026-12-25'));   // v1.9.9 補上行憲紀念日休市（證交所公告）
   const today = now.slice(0, 10), hm = now.slice(11, 16);
   const phase = today < start ? '試跑' : '正式', runStart = phase === '試跑' ? trialStart : start;
   const M = new Market(data.prices, data.ref, user);
@@ -57,6 +57,9 @@ function build(data, now) {
   const nextTdAfter = d => { let x = addDays(d, 1); for (let k = 0; k < 30 && !isTd(x); k++) x = addDays(x, 1); return x; };
   const fillFor = at => { const d = at.slice(0, 10), t = at.slice(11, 16); return (isTd(d) && t < '09:00') ? d : nextTdAfter(d); };
   const remap = f => (f <= last && !calSet.has(f)) ? (M.tdOnAfter(f) || f) : f;
+
+  const mvd = f => f > last && !isTd(f) ? nextTdAfter(f) : f, mv = (A, k) => Array.isArray(A) ? A.map(x => x[k] && mvd(x[k]) !== x[k] ? { ...x, [k]: mvd(x[k]) } : x) : A;   // 後端把休市日當成交易日時，移到下一個交易日
+  user = { ...user, plans: mv(user.plans, 'fill'), checks: mv(user.checks, 'date'), conds: mv(user.conds, 'date') };
 
   // D 組決策：依成交日分組，第一筆為原始決策，其餘為看過訊號後的修改
   const decs = (user.decisions || []).map(d => ({ ...d, fill: remap(d.fill || fillFor(d.at)) })).filter(d => d.fill >= runStart)   // 以成交日歸屬試跑／正式
@@ -260,7 +263,7 @@ function flow(m, f) {
 function flow3(m, f) {
   const w = flow(m, f), { D, pre, shut, quiet } = w, p = m.plansBy[D], op = p && !p.late ? (p.items || []).filter(x => x.act === 'open') : [], F = m.dAct.fills.filter(x => x.date === D && !x.splitOf && (!x.blocked || x.status === 'old')), Fn = F.filter(x => x.status !== 'old'), C = m.checks.filter(c => c.date === D && c.st !== 'none'), wait = C.filter(c => !c.st).length, S = [], add = (k, st, note) => S.push({ k, st, note: note || '' });
   const pl = w.steps.find(x => x.k === 'plan'); add('plan', pl.st === 'todo' ? 'now' : pl.st, pl.note);
-  const ok = f.cond === D || (C.length && !wait); add('cond', wait ? 'now' : ok ? 'done' : shut ? (Fn.length ? 'miss' : 'skip') : quiet || (p && !op.length && !Fn.length) ? 'skip' : pre ? 'later' : op.length || Fn.length ? 'now' : 'later', wait ? `還有 ${wait} 筆沒掛` : ok ? '掛好了' : shut && Fn.length ? '有成交，沒有掛停損單' : '');
+  const ok = f.cond === D || (C.length && !wait); add('cond', wait ? 'now' : ok ? 'done' : shut ? (Fn.length ? 'miss' : 'skip') : quiet || (p && !op.length && !Fn.length) ? 'skip' : pre ? 'later' : op.length || Fn.length ? 'now' : 'later', wait ? `還有 ${wait} 筆沒掛` : ok ? '掛好了' : shut && Fn.length ? (f.ack === D ? '漏了，已知道' : '有成交，沒有掛停損單') : ''); const cs = S[S.length - 1]; if (cs.st === 'miss' && f.ack === D) cs.ack = true;
   const nm = [...new Set(F.map(x => NAMES[x.t] || x.t))].join('、'), lack = op.filter(x => !F.some(y => y.t === x.t)).map(x => NAMES[x.t] || x.t), bad = m.recons.some((r, i) => r.date === D && !r.ok && !m.recons.slice(i + 1).some(z => z.date === D && z.t === r.t)), full = f.full === D + ':' + F.length;
   add('fill', quiet ? 'skip' : !shut ? 'later' : bad ? 'now' : F.length && full ? 'done' : 'now', bad ? '金額對不起來，請檢查' : !F.length ? '' : full || !shut ? `${F.length} 筆：${nm}` : `已輸入 ${F.length} 筆：${nm}。${lack.length ? `計畫裡的${lack.join('、')}還沒輸入` : '還有別的嗎？'}`);
   const nows = S.filter(x => x.st === 'now'), cur = nows.find(x => x.k === 'cond') || nows[0] || null; nows.forEach(x => { if (x !== cur) x.st = 'todo'; });

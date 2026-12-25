@@ -162,7 +162,8 @@ var TLH = (function () {
     }
     return first;
   }
-  const row = r => ({ d: r[0], k: r[1], t: r[2], n: r[3], q: r[4], p: r[5], a: r[6], f: r[7], x: r[8], g: r[9], c: r[10] }), arr = r => [r.d, r.k, r.t, r.n, r.q, r.p, r.a, r.f, r.x, r.g, r.c];
+  const z4 = v => /^\d{1,3}$/.test(String(v)) ? String(v).padStart(4, '0') : v;   // 試算表會把 0053 變成 53
+  const row = r => ({ d: r[0], k: r[1], t: z4(r[2]), n: z4(r[3]), q: r[4], p: r[5], a: r[6], f: r[7], x: r[8], g: r[9], c: r[10] }), arr = r => [r.d, r.k, r.t, r.n, r.q, r.p, r.a, r.f, r.x, r.g, r.c];
   return { row, arr, fromTable, fix, calc, build, extend, compare, positions, holdAt, unreal, readXlsx, stat, catOf, isBuy };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TLH;
