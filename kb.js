@@ -1,4 +1,4 @@
-/* TradeLab 知識庫 v1.9.10（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
+/* TradeLab 知識庫 v1.9.11（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
 (function (root) {
 'use strict';
 const CATS = { market: '市場統計', mine: '我的紀錄', none: '驗證過沒用', note: '我的心得' };
@@ -8,7 +8,7 @@ const M = v => (v < 0 ? '−' : '+') + Math.abs(Math.round(v)).toLocaleString('z
 function live(h, forced) {
   const o = [], at = h ? h.to : '', add = (id, title, prob, basis, todo, trig, limits, t) => o.push({ id: 'live-' + id, cat: 'mine', live: true, at, title, prob, basis, limits: limits || '次數不多，只當提醒', todo, t: t || '', trig: trig || '', status: /推算/.test((limits || '') + basis) ? '推算' : '對帳單直接算' });
   if (forced && forced.n) add('forced', '快漲停時放空，買不回來', forced.n + ' 次賠 ' + M(forced.total).slice(1), '你的紀錄：當天漲停買不回，隔天開盤被強制買回', '離漲停 3% 以內、當天碰過漲停，都不放空', 'short');
-  if (!h) return o; const span = `對帳單 ${h.from}～${h.to}`, C = h.cmp;
+  if (!h) return o; const span = h.span || `對帳單 ${h.from}～${h.to}`, C = h.cmp;
   if (h.afterWin && h.afterWin.n) add('afterwin', '剛賺錢，隔天再做同一檔', '勝率 ' + P(h.afterWin.rate), `${h.afterWin.n} 次，合計 ${M(h.afterWin.total)}｜${span}`, '賺錢後隔天，先休息或換少一點', 'afterwin');
   if (C) { add('over', '留倉守 3% 停損', (C.overGain >= 0 ? '少賠 ' : '多賠 ') + M(Math.abs(C.overGain)).slice(1), `用 5 分 K 回頭推算｜${C.from} 起`, '留倉一定先掛好條件單', 'over', '進場時間是推算的');
     add('day', '當沖守 3% 停損', (C.dayGain >= 0 ? '多賺 ' : '少賺 ') + M(Math.abs(C.dayGain)).slice(1), `用 5 分 K 回頭推算｜${C.from} 起`, C.dayGain < 0 ? '當成保險費：總數少賺，但能擋住最慘的那一筆' : '照做', '', '進場時間是推算的'); }
@@ -20,17 +20,17 @@ function live(h, forced) {
 const sum = a => a.reduce((x, y) => x + y, 0), wan = v => (v < 0 ? '−' : '+') + (Math.abs(v) / 1e4).toFixed(1) + ' 萬', st = A => ({ n: A.length, r: A.length ? A.filter(x => x.p > 0).length / A.length : 0, s: sum(A.map(x => x.p)) }), line = (k, z) => `${k} ${z.n} 次、勝率 ${P(z.r)}、${wan(z.s)}`;
 // 交易習慣：一組＝同一天、同一檔、同一種方式
 function profile(h, add, span) {
-  const G = h.groups, NMX = {}; G.forEach(g => { NMX[g.t] = g.n; }); const q = g => { const r = h.rows.filter(x => x.d === g.d && x.t === g.t && (x.forced ? g.cat === '漲停買不回' : g.cat !== '漲停買不回') && (g.cat === '當沖') === /現沖/.test(x.k) && (g.cat !== '融資' || /融資/.test(x.k)) && (g.cat !== '融券' || /融券/.test(x.k)) && (g.cat !== '現股' || /普通/.test(x.k))); return Math.max(sum(r.filter(x => /買/.test(x.k)).map(x => x.q)), sum(r.filter(x => !/買/.test(x.k)).map(x => x.q))) / 1000; };
+  const G = h.groups, B = h.base || G, sp0 = h.span0 || span, NMX = {}; G.forEach(g => { NMX[g.t] = g.n; }); const q = g => { const r = h.rows.filter(x => x.d === g.d && x.t === g.t && (x.forced ? g.cat === '漲停買不回' : g.cat !== '漲停買不回') && (g.cat === '當沖') === /現沖/.test(x.k) && (g.cat !== '融資' || /融資/.test(x.k)) && (g.cat !== '融券' || /融券/.test(x.k)) && (g.cat !== '現股' || /普通/.test(x.k))); return Math.max(sum(r.filter(x => /買/.test(x.k)).map(x => x.q)), sum(r.filter(x => !/買/.test(x.k)).map(x => x.q))) / 1000; };
   const win = G.filter(g => g.p > 0), los = G.filter(g => g.p < 0), W = sum(win.map(g => g.p)), L = -sum(los.map(g => g.p)); if (!win.length || !los.length) return;
   const aw = W / win.length, al = L / los.length; add('all', '整體勝率和盈虧比', `勝率 ${P(win.length / G.length)}、盈虧比 ${(aw / al).toFixed(2)}`, `${G.length} 組，平均賺 ${wan(aw)}、平均賠 ${wan(-al)}｜${span}`, aw < al ? '賠的平均比賺的大，先把賠的縮小' : '保持賺大賠小', '', '一組＝同一天、同一檔、同一種方式');
   const w5 = los.slice().sort((a, b) => a.p - b.p).slice(0, 5); add('top5', '最大 5 筆虧損', `${wan(sum(w5.map(g => g.p)))}，佔全部虧損 ${P(-sum(w5.map(g => g.p)) / L)}`, w5.map(g => `${g.d.slice(5).replace('-', '/')} ${g.n}${g.cat} ${wan(g.p)}`).join('、'), '少賠這幾筆，比多做幾次更有用', '', '依對帳單逐筆');
-  if (h.big && h.big.length) add('bigday', '單日賠超過 5 萬', `${h.big.length} 天，共 ${wan(h.bigSum)}`, `交易 ${h.tdays} 天｜${span}`, '每天賠到 5 萬就停手', '', '依對帳單逐日');
-  add('cost', '手續費和稅', `${wan(h.cost).slice(1)}，每個交易日約 ${M(h.cost / h.tdays).slice(1)} 元`, `佔扣費用前獲利的 ${h.total + h.cost > 0 ? P(h.cost / (h.total + h.cost)) : '—'}｜${span}`, '每少做一次沒有把握的單，就省一次費用', '', '依對帳單');
+  if (h.big && h.big.length) add('bigday', '單日賠超過 5 萬', `${h.big.length} 天，共 ${wan(h.bigSum)}`, `交易 ${h.bigDays || h.tdays} 天｜${span}`, '每天賠到 5 萬就停手', '', '依對帳單逐日');
+  add('cost', '手續費和稅', `${wan(h.cost).slice(1)}，每個交易日約 ${M(h.cost / h.tdays).slice(1)} 元`, `佔扣費用前獲利的 ${h.total + h.cost > 0 ? P(h.cost / (h.total + h.cost)) : '—'}｜${sp0}`, '每少做一次沒有把握的單，就省一次費用', '', '依對帳單');
   const cat = ['當沖', '現股', '融券', '融資', '漲停買不回'].map(k => [k, st(G.filter(g => g.cat === k))]).filter(x => x[1].n).sort((a, b) => b[1].s - a[1].s); add('cat', '哪種方式賺、哪種賠', `最好 ${cat[0][0]}、最差 ${cat[cat.length - 1][0]}`, cat.map(x => line(...x)).join('；'), '賠最多的方式先停或減量', '');
   const tk = Object.keys(NMX).map(t => [t, st(G.filter(g => g.t === t))]).filter(x => x[1].n >= 5).sort((a, b) => b[1].s - a[1].s); tk.forEach(([t, z]) => add('t' + t, `${NMX[t]}：你的成績`, `勝率 ${P(z.r)}、${wan(z.s)}`, `${z.n} 組，含漲停買不回｜${span}`, z.s < 0 ? '這檔過去賠錢，進場要更嚴格' : '照紀律做', z.s < 0 ? 'any' : '', '', t));
-  const HD = [['當天結束', g => g.cat !== '漲停買不回' && !g.lots], ['隔 1 天', g => g.cat === '漲停買不回' || (g.lots && days(g) <= 1)], ['2～7 天', g => g.lots && days(g) > 1 && days(g) <= 7], ['超過 7 天', g => g.lots && days(g) > 7]].map(([k, f]) => [k, st(G.filter(f))]).filter(x => x[1].n), sh = st(G.filter(g => g.cat === '漲停買不回' || (g.lots && days(g) <= 7)));
+  const HD = [['當天結束', g => g.cat !== '漲停買不回' && !g.lots], ['隔 1 天', g => g.cat === '漲停買不回' || (g.lots && days(g) <= 1)], ['2～7 天', g => g.lots && days(g) > 1 && days(g) <= 7], ['超過 7 天', g => g.lots && days(g) > 7]].map(([k, f]) => [k, st(B.filter(f))]).filter(x => x[1].n), sh = st(B.filter(g => g.cat === '漲停買不回' || (g.lots && days(g) <= 7)));
   add('hold', '抱多久最容易賠', sh.n ? `隔 1～7 天賣：${wan(sh.s)}` : '—', HD.map(x => line(...x)).join('；'), '留倉前先想好：看錯幾天內要走', '', '超過 7 天的次數很少');
-  const S = [['1 張', 0, 1], ['2～3 張', 2, 3], ['4～5 張', 4, 5], ['6 張以上', 6, 1e9]], Q = G.map(g => ({ p: g.p, q: q(g) })), sz = S.map(([k, a, b]) => [k, st(Q.filter(x => x.q >= a && x.q <= b))]).filter(x => x[1].n); const sw = sz.slice().sort((x, y) => x[1].s - y[1].s); add('size', '張數大小和輸贏', `最差 ${sw[0][0]}、最好 ${sw[sw.length - 1][0]}`, sz.map(x => line(...x)).join('；'), '張數照停損金額算，不靠感覺', '');
+  const S = [['1 張', 0, 1], ['2～3 張', 2, 3], ['4～5 張', 4, 5], ['6 張以上', 6, 1e9]], Q = B.map(g => ({ p: g.p, q: q(g) })), sz = S.map(([k, a, b]) => [k, st(Q.filter(x => x.q >= a && x.q <= b))]).filter(x => x[1].n); const sw = sz.slice().sort((x, y) => x[1].s - y[1].s); add('size', '張數大小和輸贏', `最差 ${sw[0][0]}、最好 ${sw[sw.length - 1][0]}`, sz.map(x => line(...x)).join('；'), '張數照停損金額算，不靠感覺', '');
   const amt = {}; h.rows.forEach(r => { amt[r.d] = (amt[r.d] || 0) + r.p * r.q; }); const D = h.daily, a = [], b = [], av = x => sum(x) / x.length; for (let i = 1; i < D.length; i++) (D[i - 1].p <= -50000 ? a : b).push(amt[D[i].d] || 0); if (a.length >= 5 && b.length) { const k = av(a) / av(b) - 1; add('chase', '大賠隔天，下單金額有沒有變大', `${k >= 0 ? '多' : '少'} ${P(Math.abs(k))}`, `賠超過 5 萬的隔天 ${a.length} 天，買賣合計平均 ${Math.round(av(a) / 1e4)} 萬；其他 ${b.length} 天 ${Math.round(av(b) / 1e4)} 萬`, k > 0.1 ? '可能是急著賺回來，隔天先照平常張數' : '維持', '', '只算有賣出結算的日子；原因只有你自己知道'); }
   if (h.afterLoss && h.afterLoss.n) add('afterloss', '賠錢隔天再做同一檔', '勝率 ' + P(h.afterLoss.rate), `${h.afterLoss.n} 次，合計 ${M(h.afterLoss.total)}｜${span}`, '不代表可以加碼攤平', '');
 }
