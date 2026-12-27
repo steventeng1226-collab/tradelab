@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.9.12 */
+/* TradeLab 前端 v1.9.13 */
 'use strict';
-const APP_VERSION = '1.9.12';
+const APP_VERSION = '1.9.13';
 const $ = s => document.querySelector(s);
 const N = Object.assign({}, TL.NAMES, DL.NAMES);
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -177,7 +177,7 @@ function weakNote(it) {
 function invalBox(it, i) {
   if (!it.t) return ''; const L = TLM.INVAL[it.dir] || [];
   return `<label id="nv${i}">什麼情況代表我看錯了？（${st.form && st.form.late ? '選填' : '必填'}）</label><div class="chips">${L.map(x => `<button class="chip ${it.inval === x ? 'sel' : ''}" data-inv="${i}|${x}">${x}</button>`).join('')}</div>
-    <input data-in="${i}|inval" maxlength="80" value="${esc(it.inval)}" placeholder="選一個，或自己寫"><div class="muted">「昨收」「停損價」收盤後 App 會自動檢查</div>`;
+    <input data-in="${i}|inval" maxlength="80" value="${esc(it.inval)}" placeholder="選一個，或自己寫">`;
 }
 // 收盤後：理由幾點失效、之後多久才出場
 function invalLine() {
@@ -193,7 +193,7 @@ function invalLine() {
 function shortGate(it, i) {
   const m = st.m, q = m.quotes[it.t]; if (it.act !== 'open' || it.dir !== 'short' || !it.t || !q || it.t === '0053') return '';
   const S = m.loss.ready ? TLX.summary(m.loss.rows(barsOf)).forced : { n: 0, rows: [] };
-  return `<div class="gate"><b>放空前先看（歷史經驗）：漲停就買不回來</b>${S.rows.map(r => `<div class="gr"><span>${r.date.slice(5).replace('-', '/')} ${esc(r.name)} ${lotsTxt(r.sold)} 張</span><b>${minus(r.pnl)}</b></div>`).join('')}${S.n ? `<div class="gr gt"><span>合計 ${S.n} 次</span><b>${minus(S.total)}</b></div>` : ''}${touchTxt() ? `<div>${touchTxt()}</div>` : ''}
+  return `<div class="gate">${S.n ? `<details data-fold="gate" ${st.fOpen && st.fOpen.gate ? 'open' : ''}><summary><b>放空遇漲停，買不回來：${S.n} 次賠 ${minus(S.total).replace('−', '')}</b></summary>` : '<b>放空遇漲停，就買不回來</b>'}${S.rows.map(r => `<div class="gr"><span>${r.date.slice(5).replace('-', '/')} ${esc(r.name)} ${lotsTxt(r.sold)} 張</span><b>${minus(r.pnl)}</b></div>`).join('')}${S.n ? '</details>' : ''}${touchTxt() ? `<div>${touchTxt()}</div>` : ''}
     <button id="nk${i}" class="btn full ${it.ack ? 'sel' : ''}" data-ack="${i}">${it.ack ? '✔ ' : ''}我知道可能買不回來</button></div>`;
 }
 // ---------- v1.5.0 歷史區 ----------
@@ -271,6 +271,10 @@ function calc() {
     <label>現在盤面（看到什麼就選，可以不選）</label>${TAPE.map(([k, L]) => `<div class="tape"><span style="width:112px">${k}</span>${L.map(x => `<button class="chip ${c.tape.includes(x) ? 'sel' : ''}" data-tape="${x}">${icoTxt(x)}</button>`).join('')}</div>`).join('')}
     <button class="btn primary full" id="cSave" style="margin-top:12px">記下來，再去券商下單</button></div>${obeyCard()}<button class="btn full" data-go="home">回首頁</button>`;
 }
+// v1.9.13 試算表每週六自動備份（後端做）；失敗或超過 9 天沒成功，首頁會出現
+const bkOf = () => st.data.user.backup, bkBad = () => { const b = bkOf(); return b !== undefined && !st.data.offline && !!b && (!b.ok || dayGap(b.okAt || b.at) > 9); };
+function bkLine() { const b = bkOf(); if (b === undefined) return ''; if (!b) return '<div class="card tight"><b>試算表備份</b><div class="muted">還沒備份過。每週六台灣中午自動做</div></div>'; return `<div class="card tight"><b>試算表備份</b><div class="${bkBad() ? 'ng' : ''}">${b.ok ? `✔ ${sd(b.at.slice(0, 10))} 完整（${b.n} 個分頁）` : `⚠ ${sd(b.at.slice(0, 10))} 沒有完成${b.err ? '：' + esc(b.err) : ''}`}</div>${b.okAt && !b.ok ? `<div>上次完整：${sd(b.okAt.slice(0, 10))}</div>` : ''}<div class="muted">每週六台灣中午自動做，保留最近 4 份，在你的 Google 雲端硬碟，檔名「TradeLab 備份」</div></div>`; }
+const bkHome = () => bkBad() ? `<div class="card warn"><b>⚠ 試算表備份沒有完成</b><div>${bkOf().okAt ? `上次完整：${sd(bkOf().okAt.slice(0, 10))}` : '還沒有完整的備份'}。請截圖給 Claude</div></div>` : '';
 // 券商條件單要怎麼填
 function condRows(c) {
   const sh = c.dir === 'short'; return [['條件別', '停損利'], ['觸發', `成交價 ${sh ? '≥' : '≤'} ${c.stop}`], ['區間', c.mode === 'day' ? '只要今天' : '拉長，最多 90 天'], ['種類', sh && c.mode === 'over' ? '券' : c.acct === '融資' ? '資' : '現'], ['買賣', sh ? '買進' : '賣出'], ['張數', c.lots], ['價格', '市價']];
@@ -278,8 +282,7 @@ function condRows(c) {
 function checkCard() {
   const m = st.m, A = (m.checks || []).filter(c => !c.st && (c.mode === 'over' || c.date >= m.today)); if (!A.length) return '';
   return A.map(c => `<div class="card cond"><b>⚠ ${N[c.t]} ${DIRN[c.dir]} ${c.lots} 張：條件單掛好了嗎？</b><div class="muted">${sd(c.date)} 記下｜${MODEN[c.mode]}｜進場 ${c.entry}</div>
-    <table class="cmp">${condRows(c).map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join('')}</table><div class="muted">成交後才掛；停損價以實際成交價為準。欄位名稱以券商畫面為準</div>
-    ${beforeOpen(c.date) ? '<div class="szn">還沒開盤。成交後再回來按「掛好了」</div>' : `<button class="btn primary full" data-ck="${c.id}|ok">✔ 已成交，也掛好了</button>`}<button class="btn full" data-ck="${c.id}|none">這筆沒下單</button></div>`).join('');
+    ${beforeOpen(c.date) ? '<div class="szn">還沒開盤。成交後回來填成交價</div>' : c.date === flowNow().D ? '<button class="btn primary full" data-flow="cond">填成交價，看停損價 ›</button>' : `<table class="cmp">${condRows(c).map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join('')}</table><button class="btn primary full" data-ck="${c.id}|ok">✔ 已成交，也掛好了</button>`}<button class="btn full" data-ck="${c.id}|none">這筆沒下單</button></div>`).join('');
 }
 // ---------- v1.7.0 知識庫 ----------
 // v1.9.11 知識庫用「對帳單＋之後的成交」，和紀律頁、歷史區同一套數字
@@ -442,7 +445,7 @@ function bindSig() {
 }
 const sigNow = () => { const m = st.m; return m.today === m.sig.day && m.hm >= '05:30'; };
 // ---------- v1.8.0 今日流程 ----------
-const FLOW = { plan: ['①', '寫計畫', '越 07:30–08:00', '停損會自動算好；不做就選「今天不交易」'], cond: ['②', '掛停損單', '成交後馬上', '成交後，到券商掛好再按這裡'], fill: ['③', '輸入成交', '收盤後', '讀截圖或自己填，對帳自動做'] };
+const FLOW = { plan: ['①', '寫計畫', '越 07:30–08:00', '停損會自動算好；不做就選「今天不交易」'], cond: ['②', '掛停損單', '成交後馬上', '成交後按這裡：填成交價，停損價就出來'], fill: ['③', '輸入成交', '收盤後', '讀截圖或自己填，對帳自動做'] };
 // v1.9.6 收合區塊：預設關著，標題就看得出裡面有什麼
 const fbox = (k, title, body, open) => !body ? '' : `<details class="fbox" data-fold="${k}" ${(st.fOpen && st.fOpen[k] != null ? st.fOpen[k] : open) ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
 const flag = (k, v) => { try { if (v === undefined) return localStorage.getItem('tl_' + k) || ''; localStorage.setItem('tl_' + k, v); } catch (e) {} return (st.flags = st.flags || {}, v === undefined ? st.flags[k] || '' : st.flags[k] = v); };
@@ -456,24 +459,51 @@ function dropEarly() { const U = st.data && st.data.user, X = TLD.FROM; if (!U) 
 const flowNow = () => TLM.flow3(st.m, { mk: flag('mk'), no: flag('no'), cond: condDay(), full: flag('full'), ack: flag('ack') });
 function flowCard() {
   const m = st.m, w = flowNow(), wk = '日一二三四五六'[new Date(w.D + 'T12:00:00Z').getUTCDay()], ic = { done: '✔', now: '▶', todo: '', later: '', skip: '－', miss: '!' };
-  const row = x => { const [n, t, tm, d] = FLOW[x.k], big = x.st === 'now', tap = x.st !== 'skip' && x.st !== 'later';
-    return `<button class="fs ${x.st}${x.ack ? ' ackd' : ''}" data-flow="${x.k}" ${tap ? '' : 'disabled'}><i>${x.ack ? '－' : ic[x.st]}</i><span class="ft"><b>${n} ${t}</b>${big ? `<small>${x.note || d}</small>` : x.note ? `<small>${x.note}</small>` : ''}</span><em>${big ? '去做 ›' : x.st === 'skip' ? '今天不用' : x.st === 'later' || x.st === 'todo' ? tm : '›'}</em></button>`; };
+  const row = x => { const [n, t, tm, d] = FLOW[x.k], big = x.st === 'now', tap = x.st !== 'skip' && (x.st !== 'later' || (x.k === 'cond' && !w.pre && !w.shut)), nt = x.k === 'cond' && x.st === 'done' ? x.note + cmTxt(w.D) : x.note;
+    return `<button class="fs ${x.st}${x.ack ? ' ackd' : ''}" data-flow="${x.k}" ${tap ? '' : 'disabled'}><i>${x.ack ? '－' : ic[x.st]}</i><span class="ft"><b>${n} ${t}</b>${big ? `<small>${nt || d}</small>` : nt ? `<small>${nt}</small>` : ''}</span><em>${big ? '去做 ›' : x.st === 'skip' ? '今天不用' : x.st === 'later' || x.st === 'todo' ? tm : '›'}</em></button>`; };
   const ns = w.D === m.X ? '' : m.plansBy[m.X] ? `<div class="muted">${sd(m.X)} 的計畫已送出</div>` : `<button class="btn full" data-flow="next">先寫 ${sd(m.X)} 的計畫 ›</button>`, miss = w.steps.filter(x => x.st === 'miss').length;
   return `<div class="card flow"><div class="ch"><b>今天只做 3 件事　${sd(w.D)}（${wk}）</b></div>${w.steps.map(row).join('')}
     ${w.ask ? '<button class="btn full" id="fFull">✔ 都輸入完了</button>' : w.cur === 'fill' && !w.n ? '<button class="btn full" id="fNo">今天沒有成交</button>' : ''}${w.end ? `<div class="fend">✔ 今天結束了${w.quiet ? '：不交易也是紀律' : miss ? `，漏了 ${miss} 步` : ''}</div>` : !w.cur && w.pre ? '<div class="szn">等開盤。越南 08:30 前先不下單</div>' : ''}
     ${w.ai ? '<button class="btn full" data-bc>C 組有訊號，要做 AI 審查 ›</button>' : ''}${!w.pre && !w.shut && !w.quiet ? '<button class="btn full" data-go="calc">臨時想下單？先停一下 ›</button>' : ''}${w.shut || w.end ? ns : ''}</div>`;
 }
-// 成交後要掛的停損單：計畫裡的進場，加上臨時成交但還沒平掉的
+// v1.9.13 掛停損單：填實際成交價，停損價馬上算出來。名單＝計畫裡的進場、下單前記下的、手上還沒平掉的
+function cmItems(D) {
+  const m = st.m, p = m.plansBy[D], A = [], px = jget('cmpx', {}), add = x => { const o = A.find(z => z.t === x.t && z.dir === x.dir); if (o) { if (x.id) o.ids.push(x.id); if (x.from) o.from = x.from; } else A.push({ ids: x.id ? [x.id] : [], ...x }); };
+  (p && !p.late ? p.items || [] : []).filter(x => x.act === 'open').forEach(x => add({ t: x.t, dir: x.dir, mode: x.mode, lots: x.maxLots || 1, plan: +x.stop || 0 }));
+  (m.checks || []).filter(c => c.date === D && c.st !== 'none').forEach(c => add({ t: c.t, dir: c.dir, mode: c.mode, lots: c.lots, acct: c.acct, id: c.st ? null : c.id }));
+  m.dAct.open.forEach(o => add({ t: o.t, dir: o.dir, mode: o.d0 && o.d0 !== D ? 'over' : 'day', lots: lotsTxt(o.sh), from: o.d0 || D }));
+  A.forEach(x => { const F = m.dAct.fills.filter(f => f.date >= (x.from || D) && f.date <= D && f.t === x.t && !f.blocked && f.status !== 'exit' && f.status !== 'old' && /賣/.test(f.kind) === (x.dir === 'short')), q = F.reduce((a, f) => a + +f.shares, 0), v = px[D + '|' + x.t + '|' + x.dir]; if (q) { x.px = +(F.reduce((a, f) => a + f.price * f.shares, 0) / q).toFixed(2); x.lots = lotsTxt(q); } if (v) { x.px = v[0]; x.lots = v[1]; } });
+  return A.length ? A : [{ t: '', dir: '', mode: 'day', lots: 1, px: '', ids: [], pick: true }];
+}
+const cmTxt = D => { const L = Object.entries(jget('cmpx', {})).filter(([k]) => k.startsWith(D)).map(([k, v]) => { const [, t, dir] = k.split('|'); return `${N[t]} ${TLX.stopPrice(dir, v[0])}`; }); return L.length ? '：' + L.join('、') : ''; };
+function cmOut(x, D) {
+  const m = st.m, px = +x.px; x.ok = false; if (!x.t || !x.dir) return '<div class="muted">先選股票、買進或放空</div>'; if (!(px > 0)) return '<div class="muted">填了成交價，停損價馬上出現</div>';
+  const r = x.t === '0053' ? null : refD(x.t, D), lu = r && TLA.limUp(r), ld = r && TLA.limDn(r), sh = x.dir === 'short'; if (r && (px > lu + 0.001 || px < ld - 0.001)) return `<div class="szn bad"><b>超出當天漲跌停 ${ld}～${lu}，請檢查成交價</b></div>`;
+  const s = TLX.stopPrice(x.dir, px), lots = +x.lots || 1, z = TLX.sizing({ dir: x.dir, entry: px, stop: s, limit: m.loss.lim.limit, lots, disc: m.dOpt.disc, mode: x.mode, etf: x.t === '0053' }); x.ok = true;
+  return `<div class="stopbox"><span>停損價（成交 ${px} 的 3%）</span><b>${s}</b><button class="btn small" data-cmc="${s}">複製</button></div>
+    <div class="${z.over ? 'ng' : ''}">${lots} 張碰到停損約賠 <b>${money(z.loss)}</b>${z.over ? `，超過每日上限 ${money(m.loss.lim.limit)}` : ''}</div>${x.plan && x.plan !== s ? `<div class="muted">計畫寫的停損是 ${x.plan}（用預計進場價算的）</div>` : ''}${r && (sh ? s >= lu : s <= ld) ? `<div class="ng">停損價已經到${sh ? '漲停' : '跌停'} ${sh ? lu : ld}：鎖住時停損單擋不住</div>` : ''}
+    <details class="how" open><summary>券商條件單怎麼填</summary><table class="cmp">${condRows({ ...x, stop: s, lots }).map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join('')}</table></details>`;
+}
 function condModal(w) {
-  const m = st.m, p = m.plansBy[w.D], A = (p && !p.late ? p.items || [] : []).filter(x => x.act === 'open').map(x => ({ t: x.t, dir: x.dir, mode: x.mode, lots: x.maxLots, stop: +x.stop || 0 })); m.dAct.open.forEach(o => { if (!A.some(x => x.t === o.t)) A.push({ t: o.t, dir: o.dir, mode: 'day', lots: lotsTxt(o.sh), stop: TLX.stopPrice(o.dir, o.avg) }); });
-  modal(`<div class="big">成交後，到券商掛這張停損單</div>${A.map(c => `<div class="cma"><b>${N[c.t]} ${DIRN[c.dir]}</b><table class="cmp">${condRows({ ...c, stop: c.stop || (c.dir === 'short' ? '成交價 +3%' : '成交價 −3%') }).map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join('')}</table></div>`).join('') || '<p>停損價＝成交價的 3%。買進往下，放空往上。</p>'}<div class="muted">張數用實際成交的；停損價以實際成交價為準</div>${beforeOpen(w.D) ? '<div class="szn">還沒開盤。成交後再回來按「掛好了」</div><button class="btn full" data-close>知道了</button>' : '<button class="btn primary full" id="cmOk">✔ 已成交，也掛好了</button><button class="btn full" data-close>還沒成交</button>'}`);
-  if ($('#cmOk')) $('#cmOk').onclick = () => { condMark(w.D); daily(w.D, 'cond'); closeModal(); render(); };
+  const D = w.D, A = cmItems(D), pre = beforeOpen(D);
+  const pk = (x, i) => x.pick ? `<div>${DL.TICKERS.map(t => `<button class="btn small ${x.t === t ? 'sel' : ''}" data-cmt="${i}|${t}">${N[t]}</button>`).join('')}</div><div>${['long', 'short'].map(d => `<button class="btn small ${x.dir === d ? 'sel' : ''}" data-cmd="${i}|${d}">${d === 'long' ? '買進' : '放空'}</button>`).join('')}</div>` : `<b class="cmh">${N[x.t]}　${DIRN[x.dir]}${x.mode ? '　' + MODEN[x.mode] : ''}</b>`;
+  const draw = () => {
+    modal(`<div class="big">掛停損單</div>${A.map((x, i) => `<div class="cma">${pk(x, i)}<div class="cmg"><label>實際成交價<input data-cmp="${i}" type="number" inputmode="decimal" step="0.05" value="${x.px || ''}" placeholder="例如 ${x.t && (st.m.quotes[x.t] || {}).close || 313}"></label><label>張數<input data-cml="${i}" type="number" inputmode="numeric" min="1" value="${x.lots || 1}"></label></div><div data-cmo="${i}">${cmOut(x, D)}</div></div>`).join('')}<div class="muted">分批成交，填平均價</div>${pre ? '<div class="szn">還沒開盤。現在可以先試算，成交後再回來按「掛好了」</div><button class="btn full" data-close>知道了</button>' : '<button class="btn primary full" id="cmOk">✔ 已到券商掛好了</button><button class="btn full" data-close>還沒成交</button>'}`);
+    const cp = () => document.querySelectorAll('[data-cmc]').forEach(b => b.onclick = () => copy(b.dataset.cmc)), up = i => { document.querySelector(`[data-cmo="${i}"]`).innerHTML = cmOut(A[i], D); cp(); }; cp();
+    document.querySelectorAll('[data-cmp]').forEach(e => e.oninput = () => { A[+e.dataset.cmp].px = e.value; up(+e.dataset.cmp); }); document.querySelectorAll('[data-cml]').forEach(e => e.oninput = () => { A[+e.dataset.cml].lots = e.value; up(+e.dataset.cml); });
+    document.querySelectorAll('[data-cmt]').forEach(e => e.onclick = () => { const [i, t] = e.dataset.cmt.split('|'); A[+i].t = t; if (t === '0053' && A[+i].dir === 'short') A[+i].dir = ''; draw(); }); document.querySelectorAll('[data-cmd]').forEach(e => e.onclick = () => { const [i, d] = e.dataset.cmd.split('|'); if (d === 'short' && A[+i].t === '0053') return toast('0053 不放空'); A[+i].dir = d; draw(); });
+    const k = $('#cmOk'); if (k) k.onclick = () => {
+      const G = A.filter(x => x.ok); if (!G.length || A.some(x => +x.px > 0 && !x.ok)) return toast(G.length ? '有成交價不對，請檢查' : '先填實際成交價，才知道停損要掛多少');
+      const o = jget('cmpx', {}); G.forEach(x => { o[D + '|' + x.t + '|' + x.dir] = [+x.px, +x.lots || 1]; }); flag('cmpx', JSON.stringify(Object.fromEntries(Object.entries(o).sort().slice(-40)))); condMark(D); daily(D, 'cond');
+      const ids = G.flatMap(x => x.ids); if (ids.length) { flag('ckok', JSON.stringify(jget('ckok', []).concat(ids).slice(-60))); (st.data.user.checks || []).forEach(c => { if (ids.includes(c.id)) c.st = 'ok'; }); ids.forEach(id => api({ method: 'POST', body: { action: 'checkset', id, st: 'ok' } }).catch(() => {})); }
+      closeModal(); if (ids.length) rebuild(); else render(); toast('記好了' + cmTxt(D)); };
+  }; draw();
 }
 function flowGo(k) {
   const m = st.m, w = flowNow(), open = x => { st.fOpen = st.fOpen || {}; st.fOpen[x] = true; }, to = sel => setTimeout(() => { const e = $(sel); if (e) { const y = e.getBoundingClientRect().top + scrollY - $('#top').offsetHeight - 10; window.scrollTo(0, Math.max(0, y)); } }, 60), S = x => w.steps.find(z => z.k === x);
-  if (k === 'cond') { if (S('cond').st === 'miss') { modal('<div class="big">今天漏了這一步</div><p>有成交，但沒有掛停損單。已經收盤，不用補。</p><p><b>下次：成交後馬上到券商掛停損單</b>，再回來按 ②。</p><button class="btn primary full" id="ackOk">知道了</button>'); $('#ackOk').onclick = () => { flag('ack', w.D); closeModal(); render(); }; return; } if ((m.checks || []).some(c => c.date === w.D && !c.st)) return go('calc'); return condModal(w); }
+  if (k === 'cond') { if (S('cond').st === 'miss') { modal('<div class="big">今天漏了這一步</div><p>有成交，但沒有掛停損單。已經收盤，不用補。</p><p><b>下次：成交後馬上到券商掛停損單</b>，再回來按 ②。</p><button class="btn primary full" id="ackOk">知道了</button>'); $('#ackOk').onclick = () => { flag('ack', w.D); closeModal(); render(); }; return; } return condModal(w); }
   if (k === 'plan' || k === 'next') { if (k === 'plan' && S('plan').st === 'miss') st.form = { items: [newItem()], none: false, reasons: [], conf: null, note: '', late: true, lateDate: w.D, modify: false }; else if (st.form && (st.form.late || st.form.modify)) st.form = null; open('plan'); go('decide'); return to('#planBox'); }
-  if (st.fillForm) st.fillForm.date = w.D < m.today ? w.D : m.today; if (/對不起來/.test(S('fill').note)) { st.reconOpen = true; go('decide'); return to('#reconBox'); } go('decide'); to('#fillBox');
+  if (st.fillForm) st.fillForm.date = w.D < m.today ? w.D : m.today; if (/對不起來/.test(S('fill').note)) { st.reconOpen = true; open('ffill'); go('decide'); return to('#reconBox'); } open('ffill'); go('decide'); to('#fillBox');
 }
 function bindFlow() { document.querySelectorAll('[data-flow]').forEach(b => b.onclick = () => flowGo(b.dataset.flow)); const fu = $('#fFull'); if (fu) fu.onclick = () => { const w = flowNow(); flag('full', w.D + ':' + w.n); render(); }; const n = $('#fNo'); if (n) n.onclick = async () => { const w = flowNow(); if (await confirmBox('<div class="big">今天真的沒有成交？</div><p>有成交就要照實輸入，才能檢討。</p>')) { flag('no', w.D); render(); } }; }
 const kbBtn = () => '<button class="btn full" data-go="kb">📚 知識庫 ›</button>';
@@ -866,7 +896,7 @@ function home() {
   const cd = m.sig.cond, tools = `<div class="tools"><button class="btn" data-go="market">市場行情</button><button class="btn" data-go="calc">算停損</button><button class="btn" data-go="kb">知識庫</button></div>`;
   const open = m.isTd(m.today) && m.hm >= '09:00' && m.hm <= '13:30', hb = '<button class="btn primary full hbtn" data-go="hist">歷史區 ›</button>';   // v1.9.11 盤中只留檢查和三件事，其他收起來
   return earlyNote() + (m.isTd(m.today) && m.hm >= '05:30' && m.hm <= '13:30' && !vowRead(m.today) ? '<button class="btn full" data-go="rules">今天還沒唸守則 ›</button>' : '') + gateCard() + flowCard() + (open ? '' : hb + boardCard() + zoneCard()) + task + checkCard() + (!open && sigNow() ? lampCard(false) : '') + (cd ? condCard() : '') + (warns.length ? `<div class="card warn"><b>⚠ ${warns.map(esc).join('｜')}</b></div>` : '') + (open ? '' : scoreCard()) + (m.hist && !m.hist.pos.length ? '' : posCard()) + (open ? fbox('hday', '警示榜、走勢、成績、賠錢紀錄', hb + boardCard() + zoneCard() + scoreCard() + lossHero()) : lossHero()) + tools +
-    fbox('hnote', '今天的提醒', patAlert() + riskLine() + modeBadCard() + invalLine() + (cd ? '' : condCard())) + fbox('hexp', '實驗進度和各組帳戶', timeline + disc + accts) +
+    bkHome() + fbox('hnote', '今天的提醒', patAlert() + riskLine() + modeBadCard() + invalLine() + (cd ? '' : condCard())) + fbox('hexp', '實驗進度和各組帳戶', timeline + disc + accts) +
     (m.hist ? '' : `<div class="card"><b>我的持股（真實）</b>${hold}<div class="muted">停損只提醒，不會自動平倉</div></div>`) + `<div class="muted foot">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '—')}</div>`;
 }
 function discipline(m) {
@@ -1000,7 +1030,9 @@ function decide() {
   // v1.9.6 照時間排：收盤後還沒輸入完，成交紀錄排前面；其他時候計畫排前面
   const w = flowNow(), fst = w.cur === 'fill' && !paused && !(st.form && st.form.late), F = fillsCard() + reconCard();
   if (st.sent) return (st.sent.top ? body : `<div class="card"><div class="big okt">✔ ${st.sent.t}</div><div>${esc(st.sent.x)}</div></div>`) + earlyNote() + checkCard() + F + (st.sent.top ? '' : body);   // v1.9.12 剛送出：先看到送了什麼
-  return earlyNote() + checkCard() + (fst ? F + fbox('plan', `${sd(m.X)} 的計畫`, body) : body + F) + fbox('dmk', '行情和本益比', mkt + intl) + fbox('doth', '其他', '<button class="btn full" data-go="calc">臨時想下單？先算停損 ›</button><button class="btn danger full" id="pause">一鍵暫停 D 組</button>');
+  if (st.form && wzStep(st.form) > 1) return body;   // v1.9.13 寫到第 2、3 步，只看這一張
+  const ck = checkCard(), wr = !paused && !fst && (!m.revealed || st.form), late = (m.checks || []).some(c => !c.st && !beforeOpen(c.date));
+  return earlyNote() + (wr && !late ? '' : ck) + (fst ? F + fbox('plan', `${sd(m.X)} 的計畫`, body) : wr ? body + (late ? '' : ck) + fbox('ffill', '成交紀錄和對帳', F) : body + F) + fbox('dmk', '行情和本益比', mkt + intl) + fbox('doth', '其他', '<button class="btn full" data-go="calc">臨時想下單？先算停損 ›</button><button class="btn danger full" id="pause">一鍵暫停 D 組</button>');
 }
 function limitNote(m) {
   const S = TLA.LIMIT_STATS, ups = Object.keys(m.limitLast).filter(t => m.limitLast[t] === 'up'), dns = Object.keys(m.limitLast).filter(t => m.limitLast[t] === 'dn'), P = x => (x * 100).toFixed(1) + '%';
@@ -1027,39 +1059,52 @@ function draftCard(x) { const f = x.f, L = f.none ? '今天不交易' : f.items.
   return `<div class="card" id="planBox"><div class="big">接著填上次的計畫？</div><div>${f.late ? `補登 ${sd(f.lateDate)}` : sd(x.d)}${L ? '｜' + esc(L) : ''}${f.reasons.length ? `<br>理由：${esc(f.reasons.join('、'))}` : ''}</div><div class="muted">${sd(x.at.slice(0, 10))} 台 ${x.at.slice(11, 16)} 存的，還沒送出</div><button class="btn primary full" id="drOk">接著填</button><button class="btn full" id="drNo">不要了，重新填</button></div>`; }
 // 停損：自動 3%（沒填進場價就用昨收估）／自己填
 function stopView(it) { if (!it.t) return '<span class="muted">先選股票</span>'; const f = st.form, e = +it.entry, b = planEntry(it); return `<b>${TLX.stopPrice(it.dir, b)}</b><span>${e ? `進場 ${e} 的 3%` : `照${f && f.late ? '前一天收盤' : '昨收'} ${b} 估算，填了進場價會重算`}</span>`; }
+// v1.9.13 分三步：1 做什麼 2 價格和停損 3 理由，一步一個螢幕。沒有進出場的跳過第 2 步
+function wzStep(f) { return f.step || 1; }
+const wzMid = f => !f.none && f.items.some(i => i.act === 'open' || i.act === 'close'), wzNext = f => wzStep(f) === 1 && wzMid(f) ? 2 : 3, wzPrev = f => wzStep(f) === 3 && wzMid(f) ? 2 : 1;
+const wzDepth = () => { const f = st.form; return st.page !== 'decide' || !f ? 0 : wzStep(f) === 3 ? (wzMid(f) ? 2 : 1) : wzStep(f) === 2 ? 1 : 0; };
+function wzGo(n) { st.form.step = n; const o = $('#toast'); if (o) o.hidden = true; render(); const e = $('#planBox'); if (e) window.scrollTo(0, n === 1 ? Math.max(0, e.getBoundingClientRect().top + scrollY - $('#top').offsetHeight - 10) : 0); }
+// 位置圖先收起來，標題直接寫重點
+function zonePlan(it) {
+  const h = zoneNote(it); if (!/class="zbx"/.test(h)) return h; const z = TLZ.at(zSer(it.t), +it.entry || (st.m.quotes[it.t] || {}).close), k = TLZ.kind(z, it.dir, it.mode), o = zCase(k), pr = z.price;
+  return fbox('zn', `<span><b class="ng">${k === 'low' ? `在近期低點放空，離最低只差 ${Math.max(0, (pr / z.lo - 1) * 100).toFixed(1)}%` : `跌勢中的反彈，5 天已彈 ${Math.round(z.up5 * 100)}%`}</b>${o ? `<small>你做過：${esc(o.n)} ${k === 'low' ? '放空' : '買進'} ${+o.price.toFixed(1)}，賠 ${money(Math.abs(o.p))}</small>` : ''}</span>`, h);
+}
+const foldKeep = r => r.querySelectorAll('[data-fold]').forEach(d => d.ontoggle = () => { (st.fOpen = st.fOpen || {})[d.dataset.fold] = d.open; });
+const wzLine = it => it.act === 'open' ? `${N[it.t]}　${DIRN[it.dir]}${it.mode ? '　' + MODEN[it.mode] : ''}` : it.act === 'close' ? `${N[it.t]}　出場` : it.act === 'hold' ? `${N[it.t]}　持有不動` : it.t ? N[it.t] : '';
 function planForm() {
   if (!st.form) { const x = draft(); if (x) return draftCard(x); }
-  const m = st.m, f = st.form || (st.form = { items: [newItem()], none: false, reasons: [], conf: null, note: '', late: false, lateDate: m.today, modify: m.revealed });
-  const fill = f.late ? f.lateDate : m.fillFor(TLM.nowTW());
-  const held = Object.fromEntries(m.dAct.open.map(o => [o.t, o]));
-  const items = f.none ? '' : f.items.map((it, i) => {
-    if (it.act === 'open' && !it.stopT) it.stop = autoStop(it);
-    const o = f.late ? null : held[it.t], acts = [['open', o ? '加碼／加空' : '進場'], ['close', '出場'], ['hold', '持有不動']];
-    const tick = it.act === 'open' && it.dir === 'short' ? DL.STOCKS : DL.TICKERS;
-    return `<div class="pitem"><div class="ch"><b>第 ${i + 1} 項</b>${f.items.length > 1 ? `<button class="btn small" data-rm="${i}">移除</button>` : ''}</div>
+  const m = st.m, f = st.form || (st.form = { items: [newItem()], none: false, reasons: [], conf: null, note: '', late: false, lateDate: m.today, modify: m.revealed, step: 1 }), S = wzStep(f), on = n => !S || S === n;
+  const fill = f.late ? f.lateDate : m.fillFor(TLM.nowTW()), held = Object.fromEntries(m.dAct.open.map(o => [o.t, o])), won = f.late ? [] : wonOn(fill), I = f.none ? [] : f.items, one = I.length < 2;
+  I.forEach(it => { if (it.act === 'open' && !it.stopT) it.stop = autoStop(it); });
+  const head = (it, i) => one ? '' : `<div class="ch"><b>${S === 1 ? `第 ${i + 1} 檔` : wzLine(it)}</b>${S === 1 ? `<button class="btn small" data-rm="${i}">移除</button>` : ''}</div>`;
+  const s1 = I.map((it, i) => {
+    const o = f.late ? null : held[it.t], acts = [['open', o ? '加碼／加空' : '進場'], ['close', '出場'], ['hold', '持有不動']], tick = it.act === 'open' && it.dir === 'short' ? DL.STOCKS : DL.TICKERS;
+    return `<div class="pitem">${head(it, i)}
       <label id="nt${i}">① 哪一檔？</label><div>${tick.map(t => `<button class="btn ${it.t === t ? 'sel' : ''}" data-set="${i}|t|${t}">${N[t]}</button>`).join('')}</div>
       ${o ? `<div class="muted">目前持有：${DIRN[o.dir]} ${lotsTxt(o.sh)} 張，均價 ${o.avg.toFixed(2)}</div>` : ''}
       <div class="actb ${it.t && !it.act ? 'miss' : ''}" id="na${i}"><label>② 要做什麼？（必選）${it.t && !it.act ? '<b class="ng">還沒選</b>' : ''}</label>${acts.map(([a, l]) => `<button class="btn ${it.act === a ? 'sel' : ''}" data-set="${i}|act|${a}">${l}</button>`).join('')}</div>
-      ${it.act === 'open' ? `<label>做多還是放空</label><div>${['long', 'short'].map(d => `<button class="btn ${it.dir === d ? 'sel' : ''} ${d === 'short' ? 'act-sell' : ''}" data-set="${i}|dir|${d}" ${o && o.dir !== d ? 'disabled' : ''}>${DIRN[d]}</button>`).join('')}</div>
-        <label id="nm${i}">當沖還是留倉（選了就不能改）</label><div>${['day', 'over'].map(d => `<button class="btn ${it.mode === d ? 'sel' : ''}" data-set="${i}|mode|${d}">${MODEN[d]}</button>`).join('')}</div>
-        <label>上限張數（盤中分批，加起來不能超過）</label><div class="stepper"><button data-step="${i}|-1">−</button><input data-in="${i}|maxLots" type="number" inputmode="numeric" min="1" value="${it.maxLots}"><button data-step="${i}|1">＋</button></div>
-        <label id="ne${i}">預計進場價</label><input data-in="${i}|entry" type="number" inputmode="decimal" step="0.5" value="${it.entry || ''}" placeholder="${it.t && m.quotes[it.t] ? `請輸入，例如 ${planBase(it.t)}` : '請輸入'}">
-        <label id="ns${i}">停損價</label><div><button class="btn ${it.stopT ? '' : 'sel'}" data-sta="${i}|a">自動 3%</button><button class="btn ${it.stopT ? 'sel' : ''}" data-sta="${i}|m">自己填</button></div>${it.stopT ? `<input data-in="${i}|stop" type="number" inputmode="decimal" step="0.5" value="${it.stop}" placeholder="${it.t ? `請輸入，例如 ${TLX.stopPrice(it.dir, planEntry(it))}` : '請輸入'}"><div class="fq"><span data-stp="${i}">${stopTag(it)}</span></div>` : `<div class="stv" data-stv="${i}">${stopView(it)}</div>`}
-        <div data-szn="${i}">${sizingNote(it)}</div>${f.late ? '' : `${it.mode === 'over' ? `<label id="ng${i}">目標價（選填）</label><input data-in="${i}|tgt" type="number" inputmode="decimal" step="0.5" value="${it.tgt || ''}" placeholder="例如：你覺得會到哪裡"><div data-tgn="${i}">${tgtNote(it)}</div>` : ''}<div data-zn="${i}">${zoneNote(it)}</div>` + boardNote(it) + afterWinNote(it) + thoughtNote(it) + weakNote(it)}${invalBox(it, i)}${f.late ? '' : shortGate(it, i)}` : ''}
-      ${it.act === 'close' ? `<label>出場張數（0＝全部）</label><input data-in="${i}|maxLots" type="number" inputmode="numeric" min="0" value="${it.maxLots}">` : ''}</div>`;
-  }).join('');
-  return `<div class="card" id="planBox"><div class="ch"><b>✎ ${f.modify ? '看過訊號後想改（只記錄，不採用）' : 'D 組：開盤前計畫'}</b></div>
-  <label class="chk latebox ${f.late ? 'on' : ''}"><input type="checkbox" id="pLate" ${f.late ? 'checked' : ''}> 補登以前的（試跑或忘了填）</label>${f.late ? `<input id="pLateDate" type="date" value="${f.lateDate}" max="${m.today}">` : ''}
-  <div class="muted">成交日：<b>${fill}${f.late ? '（補登）' : ''}</b>${f.late ? '｜漲跌停用這一天的' : '｜越南 07:30–08:00 送出（台灣 09:00 前都算當天）'}</div>
-  <div><button class="btn ${f.none ? 'sel' : ''}" id="pNone">今天不交易</button>${!f.none && f.items.length < 2 ? '<button class="btn" id="pAdd">＋ 第 2 檔</button>' : ''}</div>
-  ${!f.late && wonOn(fill).length ? `<div class="vno">${sd(fill)} 不做：${nmL(wonOn(fill))}<small>前一個交易日賺錢，不能用昨天的感覺操作今天。這檔的計畫送不出去</small></div>` : ''}${items}<div id="sznTotal">${sizingTotalHtml(f)}</div>
-  <label>理由（可複選，兩組都可以勾）</label>
+      ${it.act === 'open' ? `<div class="two"><div><label>做多還是放空</label>${['long', 'short'].map(d => `<button class="btn ${it.dir === d ? 'sel' : ''} ${d === 'short' ? 'act-sell' : ''}" data-set="${i}|dir|${d}" ${o && o.dir !== d ? 'disabled' : ''}>${DIRN[d]}</button>`).join('')}</div>
+        <div id="nm${i}"><label>當沖還是留倉</label>${['day', 'over'].map(d => `<button class="btn ${it.mode === d ? 'sel' : ''}" data-set="${i}|mode|${d}">${MODEN[d]}</button>`).join('')}</div></div>` : ''}</div>`; }).join('');
+  const s2 = I.map((it, i) => it.act === 'open' ? `<div class="pitem">${head(it, i)}
+        <div class="two"><div id="ne${i}"><label>預計進場價</label><input data-in="${i}|entry" type="number" inputmode="decimal" step="0.5" value="${it.entry || ''}" placeholder="${it.t && m.quotes[it.t] ? `例如 ${planBase(it.t)}` : '請輸入'}"></div>
+        <div><label>最多幾張（加起來）</label><div class="stepper"><button data-step="${i}|-1">−</button><input data-in="${i}|maxLots" type="number" inputmode="numeric" min="1" value="${it.maxLots}"><button data-step="${i}|1">＋</button></div></div></div>
+        <div class="fq" id="ns${i}"><b>停損價</b><span><button class="btn small ${it.stopT ? '' : 'sel'}" data-sta="${i}|a">自動 3%</button><button class="btn small ${it.stopT ? 'sel' : ''}" data-sta="${i}|m">自己填</button></span></div>${it.stopT ? `<input data-in="${i}|stop" type="number" inputmode="decimal" step="0.5" value="${it.stop}" placeholder="${it.t ? `請輸入，例如 ${TLX.stopPrice(it.dir, planEntry(it))}` : '請輸入'}"><div class="fq"><span data-stp="${i}">${stopTag(it)}</span></div>` : `<div class="stv" data-stv="${i}">${stopView(it)}</div>`}
+        <div data-szn="${i}">${sizingNote(it)}</div>${f.late ? '' : `${it.mode === 'over' ? `<label id="ng${i}">目標價（選填）</label><input data-in="${i}|tgt" type="number" inputmode="decimal" step="0.5" value="${it.tgt || ''}" placeholder="例如：你覺得會到哪裡"><div data-tgn="${i}">${tgtNote(it)}</div>` : ''}<div data-zn="${i}">${zonePlan(it)}</div>` + boardNote(it) + afterWinNote(it) + weakNote(it) + thoughtNote(it)}</div>`
+    : it.act === 'close' ? `<div class="pitem">${head(it, i)}<label>${one ? N[it.t] + '：' : ''}出場張數（0＝全部）</label><input data-in="${i}|maxLots" type="number" inputmode="numeric" min="0" value="${it.maxLots}"></div>` : '').join('');
+  const s3 = I.map((it, i) => it.act === 'open' ? `${one ? '' : `<b>${wzLine(it)}</b>`}${invalBox(it, i)}` : '').join(''), gate = f.late ? '' : I.map((it, i) => shortGate(it, i)).join('');
+  const warn = TLM.reasonWarn(f.items, f.reasons), ST = ['做什麼', '價格停損', '理由'], sum = I.filter(x => x.t).map(it => `<div>${wzLine(it)}${it.act === 'open' && S === 3 ? `<small>最多 ${it.maxLots} 張｜停損 ${planStop(it)}${+it.entry || +it.stop ? '' : '（估）'}</small>` : ''}</div>`).join('') || (f.none ? '今天不交易' : '');
+  return `<div class="card" id="planBox"><div class="ch"><b>✎ ${f.modify ? '看過訊號後想改（只記錄，不採用）' : `${sd(fill)} 的計畫${f.late ? '（補登）' : ''}`}</b>${S ? `<span class="muted">第 ${S} 步／3</span>` : ''}</div>
+  ${S ? `<div class="wz">${ST.map((x, i) => `<button class="${S === i + 1 ? 'cur' : S > i + 1 ? 'done' : ''}" data-wz="${i + 1}" ${S > i + 1 && !(i === 1 && !wzMid(f)) ? '' : 'disabled'}>${i + 1} ${x}</button>`).join('')}</div>` : ''}${S > 1 ? `<div class="wzs">${sum}</div>` : ''}
+  ${on(1) ? `${won.length ? `<div class="vno one">不做：${nmL(won)}<small>前一個交易日賺錢，送不出去</small></div>` : ''}<button class="btn full nob ${f.none ? 'sel' : ''}" id="pNone">今天不交易</button>${f.none ? '' : `<div class="orl">或是</div>${s1}`}` : ''}
+  ${on(2) && !f.none ? `${s2}<div id="sznTotal">${sizingTotalHtml(f)}</div>` : ''}
+  ${on(3) ? `${s3}<label>理由（可複選）</label>
   <div class="chips rq">${topReasons(f.reasons).map(r => `<button class="chip ${sideOf(r)} ${f.reasons.includes(r) ? 'sel' : ''}" data-r="${r}">${r}</button>`).join('')}</div>
   <details class="fold" data-fold="rsn" ${st.fOpen && st.fOpen.rsn ? 'open' : ''}><summary><b>全部理由</b></summary>${TLM.REASON_GROUPS.map(g => `<div class="rg ${g.k}"><div class="rgl">${g.label}</div><div class="chips">${g.list.map(r => `<button class="chip ${f.reasons.includes(r) ? 'sel' : ''}" data-r="${r}">${r}</button>`).join('')}</div></div>`).join('')}</details>
-  ${(() => { const w = TLM.reasonWarn(f.items, f.reasons); return w.length ? `<div class="ng" style="font-weight:800">⚠ ${w.join('<br>⚠ ')}</div>` : ''; })()}
-  <label id="ncf">信心程度（必選）</label><div>${['低', '中', '高'].map(c => `<button class="btn ${f.conf === c ? 'sel' : ''}" data-conf="${c}">${c}信心</button>`).join('')}</div>
-  <label>備註（選填）</label><input id="note" value="${esc(f.note)}">
-  <button class="btn primary full" id="submit" style="margin-top:14px">送出計畫</button>
+  ${warn.length ? `<div class="ng" style="font-weight:800">⚠ ${warn.join('<br>⚠ ')}</div>` : ''}
+  <div class="fq cfr" id="ncf"><b>信心（必選）</b><span>${['低', '中', '高'].map(c => `<button class="btn ${f.conf === c ? 'sel' : ''}" data-conf="${c}">${c}</button>`).join('')}</span></div>
+  <input id="note" value="${esc(f.note)}" placeholder="備註（選填）" aria-label="備註">${gate}` : ''}
+  <div class="wzb">${S > 1 ? '<button class="btn" id="wzPrev">‹ 上一步</button>' : ''}${S && S < 3 ? '<button class="btn primary" id="wzNext">下一步 ›</button>' : '<button class="btn primary" id="submit">送出計畫</button>'}</div>
+  ${on(1) ? `<div class="wzx">${!f.none && f.items.length < 2 ? '<button class="btn small" id="pAdd">＋ 第 2 檔</button>' : ''}<label class="chk"><input type="checkbox" id="pLate" ${f.late ? 'checked' : ''}> 補登以前的</label></div>${f.late ? `<input id="pLateDate" type="date" value="${f.lateDate}" max="${m.today}">` : '<div class="muted">越南 08:00（台灣 09:00）前送出都算當天</div>'}` : ''}
   ${f.modify ? '<button class="btn full" id="cancelMod">取消</button>' : ''}</div>`;
 }
 function planCard() {
@@ -1127,20 +1172,24 @@ function reconCard() {
 }
 // 沒填完：捲到那一格，框紅
 function need(msg, id) { toast(msg); const e = document.getElementById(id); if (e) { document.querySelectorAll('.needed').forEach(x => x.classList.remove('needed')); e.classList.add('needed'); e.scrollIntoView({ block: 'center' }); } }
+// 缺什麼、在第幾步：下一步只查到目前這一步，送出查全部
+function planMiss(f, upto) {
+  const m = st.m, X = m.fillFor(TLM.nowTW()), L = [], add = (step, msg, id) => { if (step <= upto) L.push({ step, msg, id }); }, items = f.none ? [] : f.items.filter(it => it.t || it.act);
+  if (!f.none && !items.length) add(1, '請選哪一檔，或按「今天不交易」', 'nt0');
+  for (const it of items) { const n = f.items.indexOf(it), op = it.act === 'open'; if (!it.t) add(1, '請選哪一檔', 'nt' + n); if (!it.act) add(1, '請選進場、出場或持有', 'na' + n); if (!op || !it.t || f.late) { if (op && it.stopT && !+it.stop) add(2, '請填停損價，或按「自動 3%」', 'ns' + n); continue; }
+    if (wonOn(X).includes(it.t)) add(1, `${N[it.t]}前一個交易日賺錢，這天不做`, 'nt' + n); if (!it.mode) add(1, '請選當沖還是留倉', 'nm' + n);
+    if (it.stopT && !+it.stop) add(2, '請填停損價，或按「自動 3%」', 'ns' + n); if (+it.stop && +it.entry && Math.abs(+it.stop / +it.entry - 1) > 0.0301) add(2, '停損不能比 3% 寬', 'ns' + n);
+    const B = blocks({ t: it.t, dir: it.dir, mode: it.mode, entry: planEntry(it), touched: '' }).filter(x => m.busy === '' || X === m.orderDay || !/^這天/.test(x)); if (B.length) add(2, N[it.t] + '：' + B[0], 'ne' + n);
+    if (it.mode === 'over' && +it.tgt && (it.dir === 'short' ? +it.tgt >= planEntry(it) : +it.tgt <= planEntry(it))) add(2, `目標價要${it.dir === 'short' ? '低' : '高'}於進場價`, 'ng' + n);
+    if (!String(it.inval || '').trim()) add(3, '請寫「什麼情況代表我看錯了」', 'nv' + n); }
+  if (!f.conf) add(3, '請選信心程度', 'ncf');
+  if (!f.late) items.forEach(it => { if (it.act === 'open' && it.dir === 'short' && it.t && it.t !== '0053' && !it.ack) add(3, '放空要先按「我知道可能買不回來」', 'nk' + f.items.indexOf(it)); });
+  return L.sort((a, b) => a.step - b.step)[0] || null;
+}
+function planOk(f, upto) { const x = planMiss(f, upto); if (!x) return true; if (wzStep(f) && wzStep(f) !== x.step) wzGo(x.step); need(x.msg, x.id); return false; }
 async function submitPlan() {
-  const m = st.m, f = st.form;
+  const m = st.m, f = st.form; if (!planOk(f, 3)) return;
   const items = f.none ? [] : f.items.filter(it => it.t || it.act);
-  for (const it of items) { const n = f.items.indexOf(it); if (!it.t) return need('請選哪一檔', 'nt' + n); if (!it.act) return need('請選進場、出場或持有', 'na' + n);
-    if (it.act === 'open' && it.stopT && !+it.stop) return need('請填停損價，或按「自動 3%」', 'ns' + n);
-    if (it.act === 'open' && it.dir === 'short' && it.t && it.t !== '0053' && !it.ack && !f.late) return need('放空要先按「我知道可能買不回來」', 'nk' + n);
-    if (it.act === 'open' && it.t && !f.late && wonOn(m.fillFor(TLM.nowTW())).includes(it.t)) return toast(`${N[it.t]}前一個交易日賺錢，這天不做`);
-    if (it.act === 'open' && it.t && !f.late && !String(it.inval || '').trim()) return need('請寫「什麼情況代表我看錯了」', 'nv' + n);
-    if (it.act === 'open' && !f.late && it.t) { const B = blocks({ t: it.t, dir: it.dir, mode: it.mode, entry: planEntry(it), touched: '' }).filter(x => m.busy === '' || m.fillFor(TLM.nowTW()) === m.orderDay || !/^這天/.test(x)); if (B.length) return toast(N[it.t] + '：' + B[0]); }
-    if (it.act === 'open' && !f.late && !it.mode) return need('請選當沖還是留倉', 'nm' + n);
-    if (it.act === 'open' && +it.stop && +it.entry && !f.late && Math.abs(+it.stop / +it.entry - 1) > 0.0301) return need('停損不能比 3% 寬', 'ns' + n);
-    if (it.act === 'open' && it.mode === 'over' && !f.late && +it.tgt && (it.dir === 'short' ? +it.tgt >= planEntry(it) : +it.tgt <= planEntry(it))) return need(`目標價要${it.dir === 'short' ? '低' : '高'}於進場價`, 'ng' + n); }
-  if (!f.none && !items.length) return need('請選哪一檔，或按「今天不交易」', 'nt0');
-  if (!f.conf) return need('請選信心程度', 'ncf');
   const body = { action: 'plan', items: items.map(it => ({ t: it.t, act: it.act, dir: it.act === 'open' ? it.dir : '', mode: it.act === 'open' ? it.mode : '', maxLots: +it.maxLots || 0, stop: it.stop === '' ? '' : +it.stop, inval: it.act === 'open' ? String(it.inval || '').trim() : '' })),
     reasons: f.reasons, conf: f.conf, note: [f.note].concat(f.late ? [] : items.filter(it => it.act === 'open' && it.mode === 'over' && +it.tgt).map(it => `目標 ${N[it.t]} ${+it.tgt}`)).filter(Boolean).join('｜'), late: f.late, fill: f.late ? f.lateDate : '', device: 'pwa ' + APP_VERSION };
   const fill = f.late ? f.lateDate : m.fillFor(TLM.nowTW());
@@ -1436,7 +1485,7 @@ function pdca() {
     h += `<button class="btn primary full" id="copyReport">複製本月報告（給 ChatGPT／Claude）</button>`;
   } else h += `<div class="card">${m.runStart} 起跑後才有檢討資料。</div>`;
   h = h0 + fbox('pst', '完整統計', h); const h1 = h; h = `<div class="card"><button class="btn full" id="epsForm">輸入季報</button><button class="btn full" id="settings">設定</button><div class="muted">App ${APP_VERSION}｜引擎 ${TL.ENGINE_VERSION}｜後端 ${esc(st.data.version || '')}</div></div>`;
-  return h1 + fbox('pmt', '資料維護（季報、設定）', h, epsDue().length > 0);
+  return h1 + fbox('pmt', '資料維護（季報、備份、設定）', bkLine() + h, epsDue().length > 0 || bkBad());
 }
 // v1.2.2 人性成本：D 真實 − D 計畫，拆成四項（相加剛好等於總差距）
 const VIOL_NAME = { noplan: '計畫外進場', over: '超過上限', dir: '方向與計畫不同', reverse: '反手', max2: '超過 2 檔', noshort: '0053 放空' };
@@ -1576,7 +1625,7 @@ function bindPage() {
   if (f) {
     const keepNote = () => { const n = $('#note'); if (n) f.note = n.value; document.querySelectorAll('[data-in]').forEach(el => { const [i, k] = el.dataset.in.split('|'); f.items[+i][k] = el.value; }); };
     saveDraft(); { const n = $('#note'); if (n) n.oninput = () => { keepNote(); saveDraft(); }; }
-    document.querySelectorAll('[data-in]').forEach(el => el.oninput = () => { keepNote(); const i = +el.dataset.in.split('|')[0], fk = el.dataset.in.split('|')[1], it0 = f.items[i]; if ((fk === 'entry' || fk === 'stop') && it0.act === 'open') { if (fk === 'entry' && !it0.stopT) { it0.stop = autoStop(it0); const e = document.querySelector(`[data-stv="${i}"]`); if (e) e.innerHTML = stopView(it0); } const g = document.querySelector(`[data-stp="${i}"]`); if (g) g.innerHTML = stopTag(it0); } const z = document.querySelector(`[data-szn="${i}"]`); if (z) z.innerHTML = sizingNote(f.items[i]); const zn = document.querySelector(`[data-zn="${i}"]`), tn = document.querySelector(`[data-tgn="${i}"]`); if (zn && fk === 'entry') { zn.innerHTML = zoneNote(it0); bindWhy(); } if (tn) tn.innerHTML = tgtNote(it0); const t = $('#sznTotal'); if (t) t.innerHTML = sizingTotalHtml(f); saveDraft(); });
+    document.querySelectorAll('[data-in]').forEach(el => el.oninput = () => { keepNote(); const i = +el.dataset.in.split('|')[0], fk = el.dataset.in.split('|')[1], it0 = f.items[i]; if ((fk === 'entry' || fk === 'stop') && it0.act === 'open') { if (fk === 'entry' && !it0.stopT) { it0.stop = autoStop(it0); const e = document.querySelector(`[data-stv="${i}"]`); if (e) e.innerHTML = stopView(it0); } const g = document.querySelector(`[data-stp="${i}"]`); if (g) g.innerHTML = stopTag(it0); } const z = document.querySelector(`[data-szn="${i}"]`); if (z) z.innerHTML = sizingNote(f.items[i]); const zn = document.querySelector(`[data-zn="${i}"]`), tn = document.querySelector(`[data-tgn="${i}"]`); if (zn && fk === 'entry') { zn.innerHTML = zonePlan(it0); bindWhy(); foldKeep(zn); } if (tn) tn.innerHTML = tgtNote(it0); const t = $('#sznTotal'); if (t) t.innerHTML = sizingTotalHtml(f); saveDraft(); });
     on('[data-set]', b => { keepNote(); const [i, k, v] = b.dataset.set.split('|'), it = f.items[+i]; it[k] = v; if (k !== 'mode') it.ack = false; if (k === 'dir') it.inval = ''; if (k === 't' || k === 'dir') it.stopT = false; if (k === 't') it.entry = ''; if (k === 't' || k === 'dir') it.tgt = '';
       if (k === 'act' || k === 'dir') { if (it.act === 'open' && it.dir === 'short' && it.t === '0053') it.t = null; }
       if (k === 't') { const o = st.m.dAct.open.find(x => x.t === v); if (o) it.dir = o.dir; } });
@@ -1587,7 +1636,8 @@ function bindPage() {
     on('[data-step]', b => { keepNote(); const [i, d] = b.dataset.step.split('|'); f.items[+i].maxLots = Math.max(1, (+f.items[+i].maxLots || 1) + +d); });
     on('[data-r]', b => { keepNote(); const r = b.dataset.r; f.reasons = f.reasons.includes(r) ? f.reasons.filter(x => x !== r) : f.reasons.concat(r); });
     on('[data-conf]', b => { keepNote(); f.conf = b.dataset.conf; });
-    bind('#pNone', () => { keepNote(); f.none = !f.none; render(); });
+    bind('#pNone', () => { keepNote(); f.none = !f.none; if (f.none && wzStep(f)) return wzGo(3); render(); });
+    bind('#wzNext', () => { keepNote(); if (planOk(f, wzStep(f))) wzGo(wzNext(f)); }); bind('#wzPrev', () => { keepNote(); wzGo(wzPrev(f)); }); document.querySelectorAll('[data-wz]').forEach(b => b.onclick = () => { keepNote(); wzGo(+b.dataset.wz); });
     bind('#pAdd', () => { keepNote(); f.items.push(newItem()); render(); });
     const late = $('#pLate'); if (late) late.onchange = () => { keepNote(); f.late = late.checked; render(); };
     const ld = $('#pLateDate'); if (ld) ld.onchange = () => { keepNote(); f.lateDate = ld.value; render(); };
@@ -1664,11 +1714,11 @@ function closeModal() { $('#modal').hidden = true; histSync(); }
 // v1.9.12 手機返回鍵：先關小視窗，再回首頁，在首頁再按一次才離開
 try { history.scrollRestoration = 'manual'; } catch (e) {}   // 不然返回時會跳回舊位置
 let hd = (history.state && history.state.d) || 0, hBusy = false, hTm;
-const hDepth = () => (st.page !== 'home' ? 1 : 0) + ($('#modal').hidden ? 0 : 1);
+const hDepth = () => (st.page !== 'home' ? 1 : 0) + wzDepth() + ($('#modal').hidden ? 0 : 1);
 function histSync() { clearTimeout(hTm); hTm = setTimeout(() => { if (hBusy) return; const d = hDepth(); if (d > hd) while (hd < d) history.pushState({ d: ++hd }, ''); else if (d < hd) { hBusy = true; history.go(d - hd); } }, 0); }
 window.addEventListener('popstate', e => {
   const k = (e.state && e.state.d) || 0; hd = k; if (hBusy) { hBusy = false; return histSync(); }
-  if (k < hDepth() && !$('#modal').hidden) { const n = $('#cfNo'); if (n) n.click(); else closeModal(); } if (k < hDepth() && st.page !== 'home') { if (st.m) go('home'); else st.page = 'home'; } histSync();
+  if (k < hDepth() && !$('#modal').hidden) { const n = $('#cfNo'); if (n) n.click(); else closeModal(); } if (k < hDepth() && wzDepth()) { while (k < hDepth() && wzDepth()) st.form.step = wzPrev(st.form); if (k === hDepth()) wzGo(st.form.step); } if (k < hDepth() && st.page !== 'home') { if (st.m) go('home'); else st.page = 'home'; } histSync();
 });
 function confirmBox(html) { return new Promise(res => { modal(html + '<button class="btn primary full" id="cfYes">確定</button><button class="btn full" id="cfNo">取消</button>'); $('#cfYes').onclick = () => { closeModal(); res(true); }; $('#cfNo').onclick = () => { closeModal(); res(false); }; }); }
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast('已複製'), () => modal(`<pre>${esc(text)}</pre><button class="btn full" data-close>關閉</button>`)); }
