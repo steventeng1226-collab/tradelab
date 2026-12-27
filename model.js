@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.9.6（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.9.12（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -19,15 +19,17 @@ REASONS_BY.close = REASONS_BY.sell; REASONS_BY.sellall = REASONS_BY.sell; REASON
 const REASON_GROUPS = [
   { k: 'up', label: '有利因素（可能會漲）', list: ['美股／費半大漲', '日系被動元件大漲', '台指期夜盤大漲', '連續大漲3天以上（追強勢）', '連續大跌3天以上（超跌反彈）', '估值偏低'] },
   { k: 'down', label: '不利因素（可能會跌）', list: ['美股／費半大跌', '日系被動元件大跌', '台指期夜盤大跌', '連續大漲3天以上（過熱）', '前一天最弱勢', '估值偏高'] },
-  { k: 'stay', label: '不動／出場', list: ['等待訊號', '看不清方向', '照計畫持有', '停損／停利', '其他'] }];
+  { k: 'stay', label: '不進場或要賣掉的理由', list: ['等待訊號', '看不清方向', '照計畫持有', '停損／停利', '其他'] }];
 const reasonSide = r => { for (const g of REASON_GROUPS) if (g.list.includes(r)) return g.k; return ''; };
+const WAIT = ['等待訊號', '看不清方向'];   // v1.9.12 還在等，就不該選進場
 // 方向檢查：做多卻只勾不利、放空卻只勾有利 → 提醒（不擋）
 function reasonWarn(items, reasons) {
   const up = reasons.some(r => reasonSide(r) === 'up'), dn = reasons.some(r => reasonSide(r) === 'down'), w = [];
   for (const it of items || []) {
     if (it.act !== 'open') continue;
-    if (it.dir === 'long' && dn && !up) w.push('做多，但只勾了「不利因素」');
-    if (it.dir === 'short' && up && !dn) w.push('放空，但只勾了「有利因素」');
+    if (it.dir === 'long' && dn && !up) w.push('做多，但只勾了「不利因素」，方向是不是選反了？');
+    if (it.dir === 'short' && up && !dn) w.push('放空，但只勾了「有利因素」，方向是不是選反了？');
+    const wt = reasons.filter(r => WAIT.includes(r)); if (wt.length) w.push(`你選了「${wt.join('、')}」，為什麼要進場？`);
   }
   return [...new Set(w)];
 }
@@ -263,7 +265,7 @@ function flow(m, f) {
 function flow3(m, f) {
   const w = flow(m, f), { D, pre, shut, quiet } = w, p = m.plansBy[D], op = p && !p.late ? (p.items || []).filter(x => x.act === 'open') : [], F = m.dAct.fills.filter(x => x.date === D && !x.splitOf && (!x.blocked || x.status === 'old')), Fn = F.filter(x => x.status !== 'old'), C = m.checks.filter(c => c.date === D && c.st !== 'none'), wait = C.filter(c => !c.st).length, S = [], add = (k, st, note) => S.push({ k, st, note: note || '' });
   const pl = w.steps.find(x => x.k === 'plan'); add('plan', pl.st === 'todo' ? 'now' : pl.st, pl.note);
-  const ok = f.cond === D || (C.length && !wait); add('cond', wait ? 'now' : ok ? 'done' : shut ? (Fn.length ? 'miss' : 'skip') : quiet || (p && !op.length && !Fn.length) ? 'skip' : pre ? 'later' : op.length || Fn.length ? 'now' : 'later', wait ? `還有 ${wait} 筆沒掛` : ok ? '掛好了' : shut && Fn.length ? (f.ack === D ? '漏了，已知道' : '有成交，沒有掛停損單') : ''); const cs = S[S.length - 1]; if (cs.st === 'miss' && f.ack === D) cs.ack = true;
+  const ok = f.cond === D || (C.length && !wait); add('cond', wait && !pre ? 'now' : ok && !pre ? 'done' : shut ? (Fn.length ? 'miss' : 'skip') : quiet || (p && !op.length && !Fn.length) ? 'skip' : pre ? 'later' : op.length || Fn.length ? 'now' : 'later', pre ? '' : wait ? `還有 ${wait} 筆沒掛` : ok ? '掛好了' : shut && Fn.length ? (f.ack === D ? '漏了，已知道' : '有成交，沒有掛停損單') : ''); const cs = S[S.length - 1]; if (cs.st === 'miss' && f.ack === D) cs.ack = true;
   const nm = [...new Set(F.map(x => NAMES[x.t] || x.t))].join('、'), lack = op.filter(x => !F.some(y => y.t === x.t)).map(x => NAMES[x.t] || x.t), bad = m.recons.some((r, i) => r.date === D && !r.ok && !m.recons.slice(i + 1).some(z => z.date === D && z.t === r.t)), full = f.full === D + ':' + F.length;
   add('fill', quiet ? 'skip' : !shut ? 'later' : bad ? 'now' : F.length && full ? 'done' : 'now', bad ? '金額對不起來，請檢查' : !F.length ? '' : full || !shut ? `${F.length} 筆：${nm}` : `已輸入 ${F.length} 筆：${nm}。${lack.length ? `計畫裡的${lack.join('、')}還沒輸入` : '還有別的嗎？'}`);
   const nows = S.filter(x => x.st === 'now'), cur = nows.find(x => x.k === 'cond') || nows[0] || null; nows.forEach(x => { if (x !== cur) x.st = 'todo'; });
