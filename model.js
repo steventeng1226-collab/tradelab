@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.9.12（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.9.19（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -20,6 +20,8 @@ const REASON_GROUPS = [
   { k: 'up', label: '有利因素（可能會漲）', list: ['美股／費半大漲', '日系被動元件大漲', '台指期夜盤大漲', '連續大漲3天以上（追強勢）', '連續大跌3天以上（超跌反彈）', '估值偏低'] },
   { k: 'down', label: '不利因素（可能會跌）', list: ['美股／費半大跌', '日系被動元件大跌', '台指期夜盤大跌', '連續大漲3天以上（過熱）', '前一天最弱勢', '估值偏高'] },
   { k: 'stay', label: '不進場或要賣掉的理由', list: ['等待訊號', '多空不明', '照計畫持有', '停損／停利', '其他'] }];
+// v1.9.19 當時的心態：成交後補理由時選，計畫表不放。EXITR 是出場理由，不拿來算進場理由的輸贏
+const MIND = { k: 'mind', label: '當時的心態', list: ['照計畫做', '忍不住追價', '怕錯過', '盤中覺得它弱', '盤中覺得它強', '想把虧的賺回來'] }, EXITR = ['停損／停利', '照計畫持有'];
 const reasonSide = r => { for (const g of REASON_GROUPS) if (g.list.includes(r)) return g.k; return ''; };
 const OLDR = { 看不清方向: '多空不明' }, reasonNow = r => OLDR[r] || r;   // v1.9.15 改名，舊紀錄一起統計
 const WAIT = ['等待訊號', '多空不明'];   // v1.9.12 還在等，就不該選進場
@@ -272,6 +274,6 @@ function flow3(m, f) {
   const nows = S.filter(x => x.st === 'now'), cur = nows.find(x => x.k === 'cond') || nows[0] || null; nows.forEach(x => { if (x !== cur) x.st = 'todo'; });
   return { D, pre, early: w.early, shut, quiet, steps: S, cur: cur && cur.k, n: F.length, ask: !!cur && cur.k === 'fill' && F.length > 0 && !bad, ai: w.steps.some(x => x.k === 'ai' && (x.st === 'now' || x.st === 'todo')), end: !cur && (quiet || shut), upd: w.upd };
 }
-const api = { flow, flow3, build, nowTW, nowVN, reasonNow, REASONS, REASONS_BY, REASON_GROUPS, INVAL, reasonSide, reasonWarn, ACCOUNTS };
+const api = { flow, flow3, build, nowTW, nowVN, reasonNow, REASONS, REASONS_BY, REASON_GROUPS, MIND, EXITR, INVAL, reasonSide, reasonWarn, ACCOUNTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLM = api;
 })(this);

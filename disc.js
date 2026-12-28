@@ -1,4 +1,4 @@
-/* TradeLab 紀律 v1.9.17（純計算，不碰畫面；個人數字全部從試算表資料算，不寫在程式裡）
+/* TradeLab 紀律 v1.9.19（純計算，不碰畫面；個人數字全部從試算表資料算，不寫在程式裡）
  * - stats：八條守則「沒守的時候」的紀錄；dayScore：一天守了幾條；trial：3% 停損試用；marks：近 20 日交易點；monthly：每月四個指標 */
 (function (root) {
 'use strict';
@@ -62,6 +62,11 @@ function soxBins(groups, sox) {
   (groups || []).filter(g => g.cat === '當沖' && g.p).forEach(g => { const v = sox(g.d); if (v == null) return add(off, g.p); const x = Math.round(v * 1e6) / 1e6, r = R.find(b => b.f(x)); if (g.dir === 'S') add(r.S, g.p); else if (g.dir === 'L') add(r.L, g.p); else add(un, g.p); });
   return { R: R.map(({ f, ...o }) => o), un, off };
 }
-const api = { soxBins, RULES, FROM, FLAT0, rulesOf, isDay, repeat, tag, stats, dayScore, streak, trial, marks, monthly, openF };
+// v1.9.19 每個進場理由的輸贏：一筆勾幾個理由就算幾次，所以不同理由的金額不能相加
+function reasonStats(rows, skip) {
+  const G = {}; (rows || []).forEach(x => [...new Set(x.rs)].filter(r => !(skip || []).includes(r)).forEach(r => { const g = G[r] = G[r] || { r, n: 0, win: 0, p: 0, wp: 0, lp: 0, ln: 0 }; g.n++; g.p += x.p; if (x.p > 0) { g.win++; g.wp += x.p; } else if (x.p < 0) { g.ln++; g.lp += x.p; } }));
+  return Object.values(G).map(g => ({ r: g.r, n: g.n, win: g.win, p: g.p, aw: g.win ? g.wp / g.win : null, al: g.ln ? g.lp / g.ln : null })).sort((a, b) => a.p - b.p);
+}
+const api = { reasonStats, soxBins, RULES, FROM, FLAT0, rulesOf, isDay, repeat, tag, stats, dayScore, streak, trial, marks, monthly, openF };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLD = api;
 })(this);
