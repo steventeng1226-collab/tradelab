@@ -1,4 +1,4 @@
-/* TradeLab 紀律 v1.9.15（純計算，不碰畫面；個人數字全部從試算表資料算，不寫在程式裡）
+/* TradeLab 紀律 v1.9.17（純計算，不碰畫面；個人數字全部從試算表資料算，不寫在程式裡）
  * - stats：八條守則「沒守的時候」的紀錄；dayScore：一天守了幾條；trial：3% 停損試用；marks：近 20 日交易點；monthly：每月四個指標 */
 (function (root) {
 'use strict';
@@ -55,6 +55,13 @@ function monthly(E) {
 }
 // v1.9.15 同一種錯，這個月和上個月各幾次
 function repeat(E, keys, day) { const m = day.slice(0, 7), p = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 2, 1)).toISOString().slice(0, 7), c = (k, x) => E.filter(e => e.d0.slice(0, 7) === x && e.V.includes(k)).length; return { m, p, L: keys.map(k => ({ k, now: c(k, m), prev: c(k, p) })).filter(x => x.now || x.prev).sort((a, b) => b.now - a.now || b.prev - a.prev) }; }
-const api = { RULES, FROM, FLAT0, rulesOf, isDay, repeat, tag, stats, dayScore, streak, trial, marks, monthly, openF };
+// v1.9.17 規則 ⑧ 檢討：前一晚費半分六組，自己的當沖放空、買進各賺賠多少（買賣方向查不到的另外算）
+const SOXB = [['漲 3% 以上', v => v >= 0.03], ['漲 1.5～3%', v => v >= 0.015 && v < 0.03], ['漲 0～1.5%', v => v >= 0 && v < 0.015], ['跌 0～1.5%', v => v < 0 && v > -0.015], ['跌 1.5～3%', v => v <= -0.015 && v > -0.03], ['跌 3% 以上', v => v <= -0.03]];
+function soxBins(groups, sox) {
+  const z = () => ({ n: 0, win: 0, p: 0 }), R = SOXB.map(([k, f], i) => ({ k, f, flat: i === 2 || i === 3, S: z(), L: z() })), un = z(), off = z(), add = (o, p) => { o.n++; if (p > 0) o.win++; o.p += p; };
+  (groups || []).filter(g => g.cat === '當沖' && g.p).forEach(g => { const v = sox(g.d); if (v == null) return add(off, g.p); const x = Math.round(v * 1e6) / 1e6, r = R.find(b => b.f(x)); if (g.dir === 'S') add(r.S, g.p); else if (g.dir === 'L') add(r.L, g.p); else add(un, g.p); });
+  return { R: R.map(({ f, ...o }) => o), un, off };
+}
+const api = { soxBins, RULES, FROM, FLAT0, rulesOf, isDay, repeat, tag, stats, dayScore, streak, trial, marks, monthly, openF };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLD = api;
 })(this);
