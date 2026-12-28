@@ -1,4 +1,4 @@
-/* TradeLab 知識庫 v1.9.11（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
+/* TradeLab 知識庫 v1.9.15（純計算，前端與 node 測試共用；個人數字只從試算表資料算出來，不寫在程式裡） */
 (function (root) {
 'use strict';
 const CATS = { market: '市場統計', mine: '我的紀錄', none: '驗證過沒用', note: '我的心得' };
@@ -45,7 +45,11 @@ function pick(cards, ctx, max) {
 function sigCards(sg, tot, at, nm) {
   const o = []; if (!sg || !tot) return o; const add = c => o.push({ live: true, auto: 'px', at, limits: '', todo: '', t: '', trig: '', status: '日線直接算', ...c }), by = k => Object.keys(sg.pat).map(t => { const z = sg.pat[t].all[k]; return `${nm[t]} ${z.n} 次中 ${z.hit}`; }).join('、'), yr = k => Object.values(sg.pat).reduce((a, x) => a + x.year[k].n, 0);
   const d = tot.dome, b = tot.bowl; if (d.n) add({ id: 'live-dome2', cat: d.rate - d.base >= 0.05 ? 'market' : 'none', title: '連兩天倒 U，第三天開盤後往下', prob: `${P(d.rate)}（平常 ${P(d.base)}）`, basis: `2015/6 起 ${d.n} 次：${by('dome')}`, limits: `倒 U＝上影 2% 以上、收在當天最低 40%；今年 ${yr('dome')} 次；其中 ${d.lim} 次反而收漲停`, todo: '只當參考；要做仍然守 3% 停損、每日最多賠 5 萬', trig: 'dome2 short' });
-  if (b.n) add({ id: 'live-bowl2', cat: b.rate - b.base >= 0.05 ? 'market' : 'none', title: '連兩天碗狀，第三天開高', prob: `${P(b.rate)}（平常 ${P(b.base)}）`, basis: `2015/6 起 ${b.n} 次：${by('bowl')}`, limits: `碗狀＝下影 2% 以上、收在當天最高 40%；今年 ${yr('bowl')} 次`, todo: b.rate - b.base >= 0.05 ? '只當參考，仍然守 3% 停損' : '和平常差不多，不能當成買進的理由', trig: 'bowl2 long' });
+  if (b.n) add({ id: 'live-bowl2', cat: b.rate - b.base >= 0.05 ? 'market' : 'none', title: '連兩天碗狀，第三天開高', prob: `${P(b.rate)}（平常 ${P(b.base)}）`, basis: `2015/6 起 ${b.n} 次：${by('bowl')}`, limits: `碗狀＝下影 2% 以上、收在當天上半部；今年 ${yr('bowl')} 次`, todo: b.rate - b.base >= 0.05 ? '只當參考，仍然守 3% 停損' : '和平常差不多，不能當成買進的理由', trig: sg.u ? '' : 'bowl2 long' });
+  const u = sg.u; if (u && u.all.n) {   // v1.9.15 連兩天 U 要搭配大盤看；放空常先被彈上去
+    const lim = `三檔合計 ${u.all.n} 次、${u.days} 天；大盤用 0053 開盤代替，開高、開低是差 0.3% 以上`;
+    add({ id: 'live-u-long', cat: 'market', title: '連兩天碗狀，要看大盤：開高才比較會漲', prob: `大盤開高 ${P(u.up.cc)}、開低 ${P(u.dn.cc)} 收漲`, basis: `2015/6 起：開高 ${u.up.n} 次、開低 ${u.dn.n} 次；不分大盤 ${P(u.all.cc)}（平常 ${P(u.base.cc)}）`, limits: lim, todo: `開盤後再漲只有 ${P(u.all.oc)}，不要開盤追高`, trig: 'bowl2 long' });
+    add({ id: 'live-u-short', cat: 'market', title: '連兩天碗狀，第三天放空常先碰到停損', prob: `${P(u.all.stop)} 碰到 3% 停損`, basis: `2015/6 起 ${u.all.n} 次，用開盤價放空算${u.ctl == null ? '' : `；波動差不多的日子 ${P(u.ctl)}`}`, limits: lim, todo: '不放空；要做一定先掛 3% 停損', trig: 'bowl2 short' }); }
   const s = sg.sox && sg.sox.dn; if (s && s.n) add({ id: 'live-soxdn', cat: 'market', title: '費半大跌，隔天三檔多半開低', prob: Object.keys(s.by).map(t => `${nm[t]} ${P(s.by[t].open)}`).join('、'), basis: `過去 250 個交易日，費半跌 ${(-sg.th.sox.lo * 100).toFixed(0)}% 以上 ${s.n} 次；收盤也跌：${Object.keys(s.by).map(t => `${nm[t]} ${P(s.by[t].close)}`).join('、')}`, limits: '開盤已經反映一部分，開低後不一定再跌', todo: '手上有持股，開盤前先想好賣出價', trig: 'soxdn' });
   return o;
 }

@@ -1,18 +1,20 @@
-/* TradeLab 紀律 v1.9.10（純計算，不碰畫面；個人數字全部從試算表資料算，不寫在程式裡）
- * - stats：七條守則「沒守的時候」的紀錄；dayScore：一天守了幾條；trial：3% 停損試用；marks：近 20 日交易點；monthly：每月四個指標 */
+/* TradeLab 紀律 v1.9.15（純計算，不碰畫面；個人數字全部從試算表資料算，不寫在程式裡）
+ * - stats：八條守則「沒守的時候」的紀錄；dayScore：一天守了幾條；trial：3% 停損試用；marks：近 20 日交易點；monthly：每月四個指標 */
 (function (root) {
 'use strict';
 const TLA = (typeof module !== 'undefined' && module.exports) ? require('./analysis.js') : root.TLA;
 const FROM = '2026-12-28', NEAR = 0.03, M1 = 0.01;
-const RULES = [['early', '09:30 前，我不下單', '越南 08:30'], ['plan', '沒寫在計畫裡的，我不做', ''], ['afterwin', '昨天賺錢的股票，今天不做', ''], ['touch', '碰過漲停的，整天不放空，打開了也不放空', ''], ['mkt', '大盤漲 1% 不放空，跌 1% 不買進', '試行'], ['cond', '成交後，馬上掛 3% 停損單', ''], ['stop', '碰到停損就出場，不再等等', '']];
+const RULES = [['early', '09:30 前，我不下單', '越南 08:30'], ['plan', '沒寫在計畫裡的，我不做', ''], ['afterwin', '昨天賺錢的股票，今天不做', ''], ['touch', '碰過漲停的，整天不放空，打開了也不放空', ''], ['mkt', '大盤漲 1% 不放空，跌 1% 不買進', '試行'], ['cond', '成交後，馬上掛 3% 停損單', ''], ['stop', '碰到停損就出場，不再等等', ''], ['flat', '多空不明，不當沖', '前一晚費半不到 ±1.5%']];
+// v1.9.15 第 8 條從 12/29 開始算（試行）；之前的日子還是 7 條
+const FLAT0 = '2026-12-29', rulesOf = d => RULES.filter(r => r[0] !== 'flat' || d >= FLAT0), isDay = e => !!e.d1 && e.d1 === e.d0;
 const hm = s => String(s || '').slice(0, 5), sum = a => a.reduce((x, y) => x + y, 0), tot = A => ({ n: A.length, win: A.filter(x => x.p > 0).length, p: sum(A.map(x => x.p)) });
 const isSell = k => /賣/.test(k), openF = e => e.F.filter(f => isSell(f.kind) === (e.dir === 'short'));
 // 進場那一刻的漲跌：用進場時間之前最後一根 5 分 K
 const at = (bars, t) => { const b = (bars || []).filter(x => x[0] < t).pop(); return b ? b[4] : null; };
 /* 每一筆補上：tu＝放空前已碰過漲停；m5＝大盤方向不對（true／false／null 沒資料）
- * c：{ ref(t,d), barsOf(t,d), prevTd(d) } */
+ * c：{ ref(t,d), barsOf(t,d), prevTd(d), mix(d) } */
 function tag(E, c) {
-  E.forEach(e => { const o = openF(e), r = e.t !== '0053' ? c.ref(e.t, e.d0) : null; e.tu = e.dir === 'short' && e.t !== '0053' ? null : false;
+  E.forEach(e => { e.mx = c.mix ? c.mix(e.d0) : null; const o = openF(e), r = e.t !== '0053' ? c.ref(e.t, e.d0) : null; e.tu = e.dir === 'short' && e.t !== '0053' ? null : false;
     if (e.dir === 'short' && r) { const lu = TLA.limUp(r) - 0.001; if (o.some(f => +f.price >= lu)) e.tu = true; else { const S = o.map(f => { const it = c.barsOf(e.t, f.date), t = hm(f.time); return it && it.bars && it.bars.length > 5 && t ? it.bars.some(b => b[0].slice(0, 4) + (b[0][4] >= '5' ? '5' : '0') < t && +b[0].slice(0, 2) * 60 + +b[0].slice(3, 5) + 5 <= +t.slice(0, 2) * 60 + +t.slice(3, 5) && b[2] >= lu) : null; }); e.tu = S.includes(true) ? true : S.includes(null) ? null : false; } }
     const f = o[0], t = hm(f && f.time), z = ['0053', '^TWII'].map(k => { const it = c.barsOf(k, e.d0), p = t && it ? at(it.bars, t) : null, y = k === '0053' ? c.ref('0053', e.d0) : ((c.barsOf(k, c.prevTd(e.d0)) || {}).bars || []).slice(-1).map(b => b[4])[0]; return p && y ? p / y - 1 : null; });
     e.mk = z; const bad = z.map(v => v == null ? null : e.dir === 'short' ? v >= M1 : v <= -M1); e.m5 = bad.includes(true) ? true : bad.every(v => v == null) ? null : false; });
@@ -26,6 +28,7 @@ function stats(c) {
   o.plan = tot(done.filter(e => e.V.includes('noplan') || e.V.includes('late')).map(e => ({ p: e.pnl })));
   const w = c.afterwin; if (w) o.afterwin = { n: w.n, win: w.n - w.bad, p: w.p };
   const G = {}; (c.groups || []).forEach(g => { if (g.dir !== 'S' || g.t === '0053' || !/當沖|買不回/.test(g.cat)) return; const h = c.hi(g.t, g.d), r = c.ref(g.t, g.d); if (!h || !r || h < TLA.limUp(r) - 0.001) return; const k = g.d + '|' + g.t; G[k] = (G[k] || 0) + g.p; }); o.touch = tot(Object.values(G).map(p => ({ p }))); o.touchL = Object.keys(G).sort().map(k => ({ k, p: G[k] }));
+  const DT = (c.groups || []).filter(g => g.cat === '當沖' && g.p && c.mix && c.mix(g.d) != null); o.flat = tot(DT.filter(g => c.mix(g.d))); o.flatO = tot(DT.filter(g => !c.mix(g.d)));
   const b = c.base, L = b ? done.filter(e => e.d0 > b.to && e.dir === 'short' && e.m5).map(e => ({ p: e.pnl })) : []; if (b && b.mkt) { const z = tot(L); o.mkt = { n: b.mkt.n + z.n, win: b.mkt.win + z.win, p: b.mkt.p + z.p }; } if (b && b.rs) o.rs = b.rs;
   if (c.cmp && c.cmp.top.length) { const T = c.cmp.top, x = T.reduce((m, y) => y.act < m.act ? y : m), up = T.filter(y => y.diff > 0), dn = T.filter(y => y.diff < 0); o.cond = { act: x.act, rule: x.rule, d: x.d, t: x.t }; o.stop = { n: T.length, up: up.length, upP: sum(up.map(y => y.diff)), dn: dn.length, dnP: -sum(dn.map(y => y.diff)), net: c.cmp.gain, over: c.cmp.overGain, day: c.cmp.dayGain }; }
   return o;
@@ -33,11 +36,11 @@ function stats(c) {
 /* 一天守了幾條：true 守住、false 沒守、null 沒資料。沒交易＝全部守住。condOk＝有按「停損單掛好了」 */
 function dayScore(d, E, condOk) {
   const A = E.filter(e => e.d0 === d), H = E.filter(e => e.d0 <= d && (!e.d1 || e.d1 >= d)), v = f => { const z = A.map(f); return z.includes(false) ? false : z.includes(null) ? null : true; }, not = k => e => !e.V.includes(k);
-  const R = { early: v(not('early')), plan: v(e => not('noplan')(e) && not('late')(e)), afterwin: v(not('afterwin')), touch: v(e => e.tu == null ? null : !e.tu), mkt: v(e => e.m5 == null ? null : !e.m5), cond: !A.length || !!condOk };
+  const R = { early: v(not('early')), plan: v(e => not('noplan')(e) && not('late')(e)), afterwin: v(not('afterwin')), touch: v(e => e.tu == null ? null : !e.tu), mkt: v(e => e.m5 == null ? null : !e.m5), cond: !A.length || !!condOk, flat: v(e => !isDay(e) ? true : e.mx == null ? null : !e.mx) };
   const z = H.map(e => e.obey === false && (!e.touch || e.touch.d === d) ? false : e.obey == null && A.includes(e) ? null : true); R.stop = z.includes(false) ? false : z.includes(null) ? null : true;
-  const L = RULES.map(r => R[r[0]]); return { d, R, ok: L.filter(x => x === true).length, bad: L.filter(x => x === false).length, unk: L.filter(x => x == null).length, n: A.length };
+  const L = rulesOf(d).map(r => R[r[0]]); if (L.length < RULES.length) delete R.flat; return { d, R, of: L.length, ok: L.filter(x => x === true).length, bad: L.filter(x => x === false).length, unk: L.filter(x => x == null).length, n: A.length };
 }
-function streak(S) { let n = 0; for (let i = S.length - 1; i >= 0; i--) { if (S[i].ok < 7) break; n++; } return n; }
+function streak(S) { let n = 0; for (let i = S.length - 1; i >= 0; i--) { if (S[i].ok < (S[i].of || 7)) break; n++; } return n; }
 // 3% 停損試用：當沖、留倉分開數；沒守停損或碰漲停還放空＝破例
 function trial(E, from) {
   const A = E.filter(e => e.d0 >= (from || FROM)), D = A.filter(e => e.d1 && e.obey != null), B = A.filter(e => e.obey === false || e.tu === true); return { n: D.length, day: D.filter(e => e.d0 === e.d1).length, over: D.filter(e => e.d0 !== e.d1).length, bad: B.length, B, wait: A.filter(e => e.d1 && e.obey == null).length };
@@ -50,6 +53,8 @@ function monthly(E) {
   const M = {}; E.filter(e => e.d1).forEach(e => { const k = e.d1.slice(0, 7); (M[k] = M[k] || []).push(e); });
   return Object.keys(M).sort().reverse().map(m => { const A = M[m], V = A.filter(e => e.V.length), K = A.filter(e => !e.V.length), s = B => ({ n: B.length, win: B.filter(e => e.pnl > 0).length, p: sum(B.map(e => e.pnl)) }), w = A.reduce((a, e) => e.pnl < (a ? a.pnl : 0) ? e : a, null); return { m, n: A.length, keep: K.length / A.length, tmp: A.filter(e => e.V.includes('noplan')).length, V: s(V), K: s(K), worst: w }; });
 }
-const api = { RULES, FROM, tag, stats, dayScore, streak, trial, marks, monthly, openF };
+// v1.9.15 同一種錯，這個月和上個月各幾次
+function repeat(E, keys, day) { const m = day.slice(0, 7), p = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 2, 1)).toISOString().slice(0, 7), c = (k, x) => E.filter(e => e.d0.slice(0, 7) === x && e.V.includes(k)).length; return { m, p, L: keys.map(k => ({ k, now: c(k, m), prev: c(k, p) })).filter(x => x.now || x.prev).sort((a, b) => b.now - a.now || b.prev - a.prev) }; }
+const api = { RULES, FROM, FLAT0, rulesOf, isDay, repeat, tag, stats, dayScore, streak, trial, marks, monthly, openF };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLD = api;
 })(this);

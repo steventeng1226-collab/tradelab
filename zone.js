@@ -1,4 +1,4 @@
-/* TradeLab 股價位置 v1.9.12（純計算，只用公開收盤價，不碰畫面）
+/* TradeLab 股價位置 v1.9.14（純計算，只用公開收盤價，不碰畫面）
  * - at：這個價格在近 60 日的哪裡；low＝低點區（離最低 5% 內），bounce＝跌勢中的反彈（離高點跌 25% 以上、5 天內彈 10% 以上）
  * - range：最近一次「跌到底又反彈 15% 以上」的低點和高點，當作區間；跌破低點＝區間失效
  * - cases：自己做過、當時也在同一種位置的單（從對帳單找，不寫在程式裡）
@@ -42,12 +42,15 @@ function pchart(E) {
   const n = E.length, K = 10, B = 20; if (n < B) return { n, need: B - n, pts: null }; const pts = []; for (let i = 0; i + K <= n; i += K) pts.push({ from: E[i].d, to: E[i + K - 1].d, r: E.slice(i, i + K).filter(x => x.v).length / K });
   const p = E.slice(0, B).filter(x => x.v).length / B, s = 3 * Math.sqrt(p * (1 - p) / K); return { n, need: 0, pts, p, ucl: Math.min(1, p + s), lcl: Math.max(0, p - s) };
 }
+/* v1.9.14 自己的當沖放空：賣價離「前 5 天最低」多遠，分成 near（3% 內還沒破）、broke（已跌破）、far。E＝[{p 損益, avg 賣價, lo 前 5 天最低}] */
+const NEAR = 0.03, side5 = (price, lo) => !(price > 0 && lo > 0) ? null : price < lo ? 'broke' : price / lo - 1 < NEAR ? 'near' : 'far';
+function low5(E) { const R = { near: { n: 0, win: 0, sum: 0 }, broke: { n: 0, win: 0, sum: 0 }, far: { n: 0, win: 0, sum: 0 } }; (E || []).forEach(e => { const k = side5(e.avg, e.lo); if (!k) return; R[k].n++; if (e.p > 0) R[k].win++; R[k].sum += e.p; }); return R; }
 /* v1.9.12 本益比（過去四季 EPS）：price 用當時的價位；和近 10 年每一天比。只用公開財報，day 之後才公布的不會用到 */
 function pe(M, t, price, day) {
   const P = M && M.pe && M.pe[t + 'TTM'], E = M && M.eps && M.eps[t + 'TTM']; if (!P || !E || !(price > 0)) return null; const D = Object.keys(P).filter(d => P[d] > 0 && (!day || d < day)).sort(); if (D.length < 250) return null;
   const k = D[D.length - 1], from = (+k.slice(0, 4) - 10) + k.slice(4), W = D.filter(d => d >= from).map(d => P[d]).sort((a, b) => a - b), v = price / E[k], n = W.length; if (!(v > 0)) return null;
   return { v, med: n % 2 ? W[(n - 1) / 2] : (W[n / 2 - 1] + W[n / 2]) / 2, pct: W.filter(x => x <= v).length / n, n, day: k };
 }
-const api = { pe, series, at, kind, range, target, cases, after, pchart, N60, LOW };
+const api = { low5, side5, pe, series, at, kind, range, target, cases, after, pchart, N60, LOW };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLZ = api;
 })(this);

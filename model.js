@@ -12,16 +12,17 @@ const { Market, simulate, diagnose, segStats, ddiff, addDays, STOCKS, NAMES, LOT
 const REASONS_BY = {   // v1.0.6：依動作分開的快速選項（可複選）
   buy: ['估值便宜', '基本面改善', '技術面止跌', '國際股市大漲', '害怕錯過（FOMO）', '開盤追價', '想攤平', '財經節目影響', '直覺判斷', '其他'],
   sell: ['達到目標價', '基本面惡化', '跌破支撐', '國際股市重挫', '恐慌賣出', '過早獲利了結', '缺乏持有信心', '財經節目影響', '直覺判斷', '其他'],
-  hold: ['等待訊號', '估值偏高', '看不清方向', '不願停損', '照計畫持有', '其他'] };
+  hold: ['等待訊號', '估值偏高', '多空不明', '不願停損', '照計畫持有', '其他'] };
 REASONS_BY.short = ['漲多了', '估值過高', '技術面轉弱', '國際股市重挫', '財經節目影響', '直覺判斷', '其他'];
 REASONS_BY.close = REASONS_BY.sell; REASONS_BY.sellall = REASONS_BY.sell; REASONS_BY.none = REASONS_BY.hold;
 // v1.2.1：D 組理由分三組（可複選）；舊紀錄的理由文字照樣保留、照樣統計
 const REASON_GROUPS = [
   { k: 'up', label: '有利因素（可能會漲）', list: ['美股／費半大漲', '日系被動元件大漲', '台指期夜盤大漲', '連續大漲3天以上（追強勢）', '連續大跌3天以上（超跌反彈）', '估值偏低'] },
   { k: 'down', label: '不利因素（可能會跌）', list: ['美股／費半大跌', '日系被動元件大跌', '台指期夜盤大跌', '連續大漲3天以上（過熱）', '前一天最弱勢', '估值偏高'] },
-  { k: 'stay', label: '不進場或要賣掉的理由', list: ['等待訊號', '看不清方向', '照計畫持有', '停損／停利', '其他'] }];
+  { k: 'stay', label: '不進場或要賣掉的理由', list: ['等待訊號', '多空不明', '照計畫持有', '停損／停利', '其他'] }];
 const reasonSide = r => { for (const g of REASON_GROUPS) if (g.list.includes(r)) return g.k; return ''; };
-const WAIT = ['等待訊號', '看不清方向'];   // v1.9.12 還在等，就不該選進場
+const OLDR = { 看不清方向: '多空不明' }, reasonNow = r => OLDR[r] || r;   // v1.9.15 改名，舊紀錄一起統計
+const WAIT = ['等待訊號', '多空不明'];   // v1.9.12 還在等，就不該選進場
 // 方向檢查：做多卻只勾不利、放空卻只勾有利 → 提醒（不擋）
 function reasonWarn(items, reasons) {
   const up = reasons.some(r => reasonSide(r) === 'up'), dn = reasons.some(r => reasonSide(r) === 'down'), w = [];
@@ -48,7 +49,7 @@ const weekday = d => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.sl
 
 function build(data, now) {
   now = now || nowTW();
-  const cfg = data.config || {}; let user = data.user || { decisions: [], reviews: [], eps: [] };
+  const cfg = data.config || {}; let user = data.user || { decisions: [], reviews: [], eps: [] }; (user.plans || []).forEach(p => { if (p.reasons) p.reasons = p.reasons.map(reasonNow); });
   const capital = +cfg.capital || 1500000, start = String(cfg.start || '2027-01-04'), trialStart = String(cfg.trialStart || '2026-12-21');
   const holidays = new Set(String(cfg.holidays || '').split(',').map(x => x.trim()).filter(Boolean).concat('2026-12-25'));   // v1.9.9 補上行憲紀念日休市（證交所公告）
   const today = now.slice(0, 10), hm = now.slice(11, 16);
@@ -169,9 +170,9 @@ function build(data, now) {
   }
   // ---------- v1.9.0 開盤前訊號 ----------
   const IH = data.intlHist, th = TLP.thresholds(IH), sigDay = isTd(today) && hm <= '13:30' ? today : nextTdAfter(today), preAll = user.pre || [], preRow = d => (preAll.find(x => x.date === d) || {}).v;
-  const lampPrev = (() => { let x = addDays(sigDay, -1); for (let k = 0; k < 30 && !isTd(x); k++) x = addDays(x, -1); return x; })();
+  const prevTdOf = d => { let x = addDays(d, -1); for (let k = 0; k < 30 && !isTd(x); k++) x = addDays(x, -1); return x; }, lampPrev = prevTdOf(sigDay);
   const pat = TLP.patterns(px, ref, cal), patDay = last === lampPrev, lamp = TLP.lamps(preRow(sigDay), sigDay, lampPrev, th), soxLv = lamp.L[0].lv;
-  const sg = { ready: Array.isArray(user.pre), day: sigDay, at: (preAll.find(x => x.date === sigDay) || {}).at || '', th, lamp, pat, cups: TLP.cups(px, ref, cal), patDay, sox: { dn: TLP.afterSox(IH, px, ref, cal, th.sox, -1), up: TLP.afterSox(IH, px, ref, cal, th.sox, 1) }, soxLv, rec: TLP.record(preAll, cal, th, px, ref), dt: TLP.dayTrade(user.dt, (t, d) => (M.s[t] || { vol: {} }).vol[d], px, ref, cal) };
+  const sg = { ready: Array.isArray(user.pre), day: sigDay, at: (preAll.find(x => x.date === sigDay) || {}).at || '', th, lamp, pat, cups: TLP.cups(px, ref, cal), u: TLP.bowlMk(px, ref, cal), soxOf: d => TLP.soxOf(IH && IH['^SOX'], preRow(d), d, prevTdOf(d)), patDay, sox: { dn: TLP.afterSox(IH, px, ref, cal, th.sox, -1), up: TLP.afterSox(IH, px, ref, cal, th.sox, 1) }, soxLv, rec: TLP.record(preAll, cal, th, px, ref), dt: TLP.dayTrade(user.dt, (t, d) => (M.s[t] || { vol: {} }).vol[d], px, ref, cal) };
   const condX = (user.conds || []).filter(c => c.date === sigDay).pop() || null; sg.cond = condX ? { ...condX, j: TLP.judge(condX.conds, lamp, patDay ? pat[condX.t] : null) } : null; sg.condReady = Array.isArray(user.conds);
   const acc = ACCOUNTS.map(a => {
     const r = R[a.k]; if (!r || !r.nav.length) return { ...a, nav: capital, ret: 0, dd: 0, mdd: 0, trades: [], fills: [], series: [], log: { costs: 0 } };
@@ -271,6 +272,6 @@ function flow3(m, f) {
   const nows = S.filter(x => x.st === 'now'), cur = nows.find(x => x.k === 'cond') || nows[0] || null; nows.forEach(x => { if (x !== cur) x.st = 'todo'; });
   return { D, pre, early: w.early, shut, quiet, steps: S, cur: cur && cur.k, n: F.length, ask: !!cur && cur.k === 'fill' && F.length > 0 && !bad, ai: w.steps.some(x => x.k === 'ai' && (x.st === 'now' || x.st === 'todo')), end: !cur && (quiet || shut), upd: w.upd };
 }
-const api = { flow, flow3, build, nowTW, nowVN, REASONS, REASONS_BY, REASON_GROUPS, INVAL, reasonSide, reasonWarn, ACCOUNTS };
+const api = { flow, flow3, build, nowTW, nowVN, reasonNow, REASONS, REASONS_BY, REASON_GROUPS, INVAL, reasonSide, reasonWarn, ACCOUNTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLM = api;
 })(this);

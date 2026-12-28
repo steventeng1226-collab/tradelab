@@ -1,14 +1,14 @@
-/* TradeLab 開盤前訊號 v1.9.1（純計算，前端與 node 測試共用）：開盤前燈號、倒U／碗狀、當沖比率、條件計畫 */
+/* TradeLab 開盤前訊號 v1.9.15（純計算，前端與 node 測試共用）：開盤前燈號、倒U／碗狀、當沖比率、條件計畫 */
 (function (root) {
 'use strict';
 const STK = ['2327', '2492', '3026'], JP = ['6981.T', '6976.T', '6762.T'], NM = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂' };
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, rate = (a, f) => a.length ? a.filter(f).length / a.length : null;
 const qt = (a, p) => { const s = a.slice().sort((x, y) => x - y), k = (s.length - 1) * p, i = Math.floor(k); return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (k - i); };
 
-// ---------- 倒U／碗狀（日線）：倒U＝上影 2% 以上、收在當天最低 40%；碗狀＝下影 2% 以上、收在當天最高 40% ----------
+// ---------- 倒U／碗狀（日線）：倒U＝上影 2% 以上、收在當天最低 40%；碗狀（U）＝下影 2% 以上、收在當天上半部（v1.9.15 由最高 40% 放寬到 50%，連兩天後比較準；倒U 放寬會變差，不改） ----------
 function shape(o, h, l, c) {
   if (![o, h, l, c].every(x => x > 0) || h <= l) return null; const pos = (c - l) / (h - l), up = h / Math.max(o, c) - 1, dn = Math.min(o, c) / l - 1;
-  return { up, dn, pos, k: up >= 0.02 && pos <= 0.4 ? 'dome' : dn >= 0.02 && pos >= 0.6 ? 'bowl' : '' };
+  return { up, dn, pos, k: up >= 0.02 && pos <= 0.4 ? 'dome' : dn >= 0.02 && pos >= 0.5 ? 'bowl' : '' };
 }
 function patterns(px, ref, cal, from) {
   const out = {}, D = cal.filter(d => d >= (from || '2015-06-01')); if (!D.length) return out; const yr = D[D.length - 1].slice(0, 4);
@@ -21,6 +21,26 @@ function patterns(px, ref, cal, from) {
   }
   return out;
 }
+/* v1.9.15 連兩天 U 之後的第三天，分大盤（0053）開高、平、開低。三檔合計
+ * cc＝收盤比昨收高；oc＝收盤比開盤高；stop＝開盤價放空，當天碰到 3% 停損；ctl＝前兩天波動差不多（±10%）、但不是連兩天 U 的日子，碰到停損的比率 */
+const mkOf = v => v == null ? '' : v > FLAT ? 'up' : v < -FLAT ? 'dn' : 'mid';
+function bowlMk(px, ref, cal, from) {
+  const D = cal.filter(d => d >= (from || '2015-06-01')), G = {}, R = [];
+  D.forEach(d => { const o = px('0053', d, 'o'), p = ref('0053', d), v = o && p ? o / p - 1 : null; G[d] = v == null || Math.abs(v) > 0.11 ? '' : mkOf(v); });
+  for (const t of STK) {
+    const P = D.filter(d => px(t, d, 'c') != null).map(d => { const o = px(t, d, 'o'), h = px(t, d, 'h'), l = px(t, d, 'l'), c = px(t, d, 'c'), s = shape(o, h, l, c); return { d, o, h, l, c, p: ref(t, d), b: !!s && s.k === 'bowl', w: l > 0 ? (h - l) / l : null }; });
+    for (let i = 2; i < P.length; i++) { const x = P[i], a = P[i - 2], b = P[i - 1]; if (!x.p || !(x.o > 0) || !(x.h > 0) || Math.abs(x.o / x.p - 1) > 0.11 || a.w == null || b.w == null) continue; R.push({ d: x.d, u: a.b && b.b, w: (a.w + b.w) / 2, m: G[x.d], cc: x.c > x.p, oc: x.c > x.o, stop: x.h / x.o - 1 >= 0.03 }); }
+  }
+  const st = A => ({ n: A.length, cc: rate(A, r => r.cc), oc: rate(A, r => r.oc), stop: rate(A, r => r.stop) }), U = R.filter(r => r.u), N = R.filter(r => !r.u), C = U.map(u => { let n = 0, s = 0; for (const r of N) if (Math.abs(r.w / u.w - 1) < 0.1) { n++; if (r.stop) s++; } return n >= 20 ? s / n : null; }).filter(v => v != null);
+  return { all: st(U), up: st(U.filter(r => r.m === 'up')), mid: st(U.filter(r => r.m === 'mid')), dn: st(U.filter(r => r.m === 'dn')), days: new Set(U.map(r => r.d)).size, base: st(R), ctl: C.length ? avg(C) : null };
+}
+// v1.9.15 前一晚費半的漲跌：先用當天早上的紀錄，沒有就用歷史；那一晚沒開市或還沒收盤＝null
+function soxOf(h, p, d, prev) {
+  const s = p && p.SOX; if (s && s.c != null && s.d < d && (!prev || s.d >= prev)) return s.c; if (!h || !h.d) return null;
+  let i = h.d.length - 1; while (i >= 0 && h.d[i] >= d) i--; return i < 1 || h.d[i] < prev ? null : h.c[i] / h.c[i - 1] - 1;
+}
+// 多空不明：漲跌不到 1.5%
+const MIX = 0.015, mixed = v => v == null ? null : Math.round(Math.abs(v) * 1e6) / 1e6 < MIX;
 // v1.9.1 倒碗／正碗（ChatGPT 的定義，持續觀察）：開在昨收 ±1% 內、盤中離開盤價 1% 以上、收在開盤價另一側；連兩天後看第三天開盤到收盤
 // net：照紀律做一次的平均報酬＝碰到 3% 停損就用 -3% 算，再扣當沖費用（放空多 0.08% 借券費）；假設停損剛好成交在 3%
 function cup(o, h, l, c, p) { if (![o, h, l, c, p].every(x => x > 0) || Math.abs(o / p - 1) > 0.01) return ''; const a = h / o - 1 >= 0.01 && c < o, b = l / o - 1 <= -0.01 && c > o; return a && !b ? 'A' : b && !a ? 'B' : ''; }
@@ -85,6 +105,6 @@ function judge(conds, l, pat) {   // true 成立、false 不成立、null 還不
   const g = k => l.L.find(x => x.k === k).lv, R = conds.map(c => { let v = null; if (c === 'dome2' || c === 'bowl2') v = pat ? pat[c.slice(0, 4)] >= 2 : null; else { const [k, s] = c.split('_'), x = g(k), n = k === 'sox' ? 3 : 1; v = x == null ? null : s === 'dn' ? x <= -n : x >= n; } return { c, n: (COND.find(z => z[0] === c) || [c, c])[1], v }; });
   return { R, st: !R.length ? '' : R.some(x => x.v === false) ? 'no' : R.every(x => x.v) ? 'yes' : 'wait' };
 }
-const api = { STK, NM, JP, WORD, DIR, COND, OPP, shape, patterns, cup, cups, total, thresholds, level, lamps, afterSox, record, dayTrade, judge };
+const api = { STK, NM, JP, WORD, DIR, COND, OPP, MIX, mixed, soxOf, mkOf, bowlMk, shape, patterns, cup, cups, total, thresholds, level, lamps, afterSox, record, dayTrade, judge };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLP = api;
 })(this);

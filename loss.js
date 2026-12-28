@@ -114,6 +114,14 @@ function sizing({ dir, entry, stop, limit, lots, disc, extreme, mode, etf }) {
   const one = per(stop), max = Math.floor(limit / one);
   return { perLot: one, max, loss: one * lots, over: one * lots > limit, extremeLoss: extreme ? per(extreme) * lots : null };
 }
+// v1.9.14 想賺多少 → 要補在（賣在）哪個價：items＝[{dir,entry,lots,mode,etf}]；兩檔一起時，用同樣的漲跌幅
+function gainAt(o, x, disc) { const s = o.dir === 'short' ? 1 : -1, f = COST.fee * (disc || 0.5), sell = o.dir === 'short' ? o.entry : x, buy = o.dir === 'short' ? x : o.entry; return (s * (o.entry - x) - (sell + buy) * f - sell * (o.etf ? 0.001 : o.mode === 'day' ? COST.dt : COST.tax + (o.dir === 'short' ? 0.0008 : 0))) * 1000 * o.lots; }
+function goal(items, amount, disc) {
+  const I = (items || []).filter(o => o.entry > 0 && o.lots > 0); if (!I.length || !(amount > 0)) return null;
+  const at = (o, r) => { const x = o.entry * (o.dir === 'short' ? 1 - r : 1 + r), t = tick(x); return Math.round((o.dir === 'short' ? Math.floor(x / t + 1e-6) : Math.ceil(x / t - 1e-6)) * t * 100) / 100; };
+  const find = L => { for (let r = 0.0005; r < 0.6; r += 0.0005) { const p = L.map(o => at(o, r)), g = L.reduce((a, o, i) => a + gainAt(o, p[i], disc), 0); if (g >= amount) return { p, g, move: L.map((o, i) => Math.abs(p[i] / o.entry - 1)) }; } return null; };
+  const all = find(I), loss = I.reduce((a, o) => a - gainAt(o, stopPrice(o.dir, o.entry), disc), 0); return all && { ...all, loss, need: loss / (loss + all.g), one: I.length > 1 ? I.map(o => (find([o]) || { p: [null] }).p[0]) : [] };
+}
 // 理由失效檢查：昨收、停損價這兩種可以用 5 分 K 自動檢查（看每根 K 的收盤價，從進場那根的下一根開始）
 function invalCheck({ dir, inval, stop, bars, ref, entry, exits }) {
   const level = /昨收/.test(inval || '') ? ref : /停損/.test(inval || '') ? stop : null;
@@ -151,7 +159,7 @@ function obey(fills, barsOf, days) {
 function obeySum(A) { const K = A.filter(x => x.kept != null && (x.d1 || x.kept === false)), n = K.length, ok = K.filter(x => x.kept).length; let run = 0; for (const x of K) { if (!x.kept) break; run++; } return { n, ok, run, miss: A.filter(x => x.kept == null).length, bad: K.filter(x => !x.kept), diff: K.reduce((s, x) => s + (x.diff || 0), 0) }; }
 /* v1.9.7 違規判斷（v1.9.10 起 7 種，碰過漲停在 disc.js 判斷）：一買一賣合成一筆，張數不管，只看「碰到 3% 停損會賠多少」
  * fills＝DL.ledger 的 fills；c：{ plans, prevTd(d)→前一個交易日, dayPnl(d,t)→那天那檔損益, limitOf(d)→每日上限, disc, barsOf, days } */
-const VT = { noplan: '計畫外進場', late: '計畫是事後寫的', early: '09:30 前下單', afterwin: '賺錢隔天又做同一檔', touch: '碰過漲停還放空', stop: '碰停損沒出場', amount: '可能賠超過每日上限' };
+const VT = { noplan: '計畫外進場', late: '計畫是事後寫的', early: '09:30 前下單', afterwin: '賺錢隔天又做同一檔', touch: '碰過漲停還放空', flat: '多空不明還當沖', stop: '碰停損沒出場', amount: '可能賠超過每日上限' };
 function episodes(fills) {
   const E = [], cur = {}; for (const f of fills) { if (f.blocked) continue; const s = side(f.kind); let e = cur[f.t]; if (!e) { e = cur[f.t] = { t: f.t, dir: s < 0 ? 'short' : 'long', d0: f.date, d1: null, sh: 0, F: [], pnl: 0, V: [], risk: 0 }; E.push(e); } e.F.push(f); e.sh += s * f.shares; e.pnl += f.realized || 0; if (!e.sh) { e.d1 = f.date; delete cur[f.t]; } }
   return E;
@@ -181,6 +189,6 @@ function board(groups, cal) {
   add('afterwin', '賺錢隔天，又做同一檔', Object.values(D).filter(x => x.p > 0 && D[nx[x.d] + '|' + x.t]).map(x => D[nx[x.d] + '|' + x.t]), {}); add('dayL', '先買後賣當沖', G.filter(g => g.cat === '當沖' && g.dir === 'L'), { dir: 'long', mode: 'day' }); add('dayS', '先賣後買當沖', G.filter(g => g.cat === '當沖' && g.dir === 'S'), { dir: 'short', mode: 'day' });
   return { n: G.length, base, list: C.filter(x => x.p < 0 && (x.must || (x.n >= 5 && x.rate >= base + 0.1))).sort((a, b) => b.rate - a.rate || a.p - b.p).slice(0, 5) };
 }
-const api = { VT, episodes, judge, board, STOP, tick, stopPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, mins };
+const api = { VT, episodes, judge, board, STOP, tick, stopPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, goal, gainAt, mins };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLX = api;
 })(this);
