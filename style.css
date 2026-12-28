@@ -381,3 +381,10 @@ body:not(.zw20) .z20, .zw20 .z60 { display: none; } body:not(.zw20) .zw [data-zw
 /* v1.9.15 */
 .mixc > b { font-size: 17px; } .mixc .ng b { font-size: 16px; } .g9w { background: #fff8e1; border-radius: 10px; padding: 7px 11px; margin: 6px 0; } .g9w b { font-size: 17px; } .g9w small { display: block; font-size: 14px; color: #7a5200; }
 .ub td, .ub th { padding: 5px 4px; } .ub tr.now td { background: #fff3d6; font-weight: 800; } .wnt { white-space: pre-line; overflow-wrap: anywhere; } #modal #whyNote { font-size: 16px; line-height: 1.5; } #modal .whys { max-height: 34vh; overflow: auto; }
+/* v1.9.16 */
+.zbx.calm { border-color: #b9c3d3; } .calm .zt { color: var(--navy2); } .lmt { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 15px; margin: 2px 0; } .lmt b { font-size: 16px; }
+.tpbox { display: grid; grid-template-columns: 1fr auto; align-items: center; background: #eaf3ff; border: 1.5px solid #9dbbe2; border-radius: 12px; padding: 7px 14px; margin: 8px 0; } .tpbox b { font-size: 26px; color: var(--navy2); } .tpbox small { grid-column: 1 / 3; font-size: 14px; color: #333; }
+.mypos { border: 2.5px solid var(--navy2); } .mypos .ch b { font-size: 18px; } .mp { border-top: 1px solid #dde3ec; padding: 8px 0; } .mpn { font-size: 18px; } .mpu { font-size: 20px; } .mpp { display: flex; gap: 22px; font-size: 16px; } .mpp b { font-size: 20px; }
+.mp2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; } .mp2 div { border-radius: 12px; padding: 6px 10px; } .mp2 span, .mp2 small { display: block; font-size: 14px; line-height: 1.4; } .mp2 b { font-size: 30px; line-height: 1.15; } .mp2 .sl { background: #111; color: #fff; } .mp2 .tp { background: #eaf3ff; border: 1.5px solid #9dbbe2; color: var(--navy2); }
+.mpb { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; } .mpb .btn { min-height: 44px; margin: 4px 0 0; } .mpt { background: #eaf3ff; border-radius: 10px; padding: 7px 11px; margin: 6px 0; } .mpt b { font-size: 17px; } .mpc { font-weight: 800; } .posn { border: 2px solid var(--navy2); font-weight: 800; }
+.tools { grid-template-columns: 1fr 1fr; } .tools .btn { font-size: 15px; min-height: 46px; }

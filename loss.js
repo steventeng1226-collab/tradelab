@@ -106,6 +106,8 @@ function stopPrice(dir, entry, pct) {
   if (!(entry > 0)) return null; const p = pct || STOP, x = entry * (dir === 'short' ? 1 + p : 1 - p), t = tick(x);
   return Math.round((dir === 'short' ? Math.floor(x / t + 1e-6) : Math.ceil(x / t - 1e-6)) * t * 100) / 100;
 }
+// v1.9.16 賺 3% 的價位：檔位取「真的有到 3%」的那一格
+function tpPrice(dir, entry, pct) { if (!(entry > 0)) return null; const p = pct || STOP, x = entry * (dir === 'short' ? 1 - p : 1 + p), t = tick(x); return Math.round((dir === 'short' ? Math.floor(x / t + 1e-6) : Math.ceil(x / t - 1e-6)) * t * 100) / 100; }
 const tighter = (dir, a, b) => a == null ? b : b == null ? a : dir === 'short' ? Math.min(a, b) : Math.max(a, b);
 function sizing({ dir, entry, stop, limit, lots, disc, extreme, mode, etf }) {
   if (!(entry > 0) || !(stop > 0)) return null;
@@ -189,6 +191,6 @@ function board(groups, cal) {
   add('afterwin', '賺錢隔天，又做同一檔', Object.values(D).filter(x => x.p > 0 && D[nx[x.d] + '|' + x.t]).map(x => D[nx[x.d] + '|' + x.t]), {}); add('dayL', '先買後賣當沖', G.filter(g => g.cat === '當沖' && g.dir === 'L'), { dir: 'long', mode: 'day' }); add('dayS', '先賣後買當沖', G.filter(g => g.cat === '當沖' && g.dir === 'S'), { dir: 'short', mode: 'day' });
   return { n: G.length, base, list: C.filter(x => x.p < 0 && (x.must || (x.n >= 5 && x.rate >= base + 0.1))).sort((a, b) => b.rate - a.rate || a.p - b.p).slice(0, 5) };
 }
-const api = { VT, episodes, judge, board, STOP, tick, stopPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, goal, gainAt, mins };
+const api = { VT, episodes, judge, board, STOP, tick, stopPrice, tpPrice, tighter, posStop, obey, obeySum, invalCheck, path, fromLedger, merge, enrich, summary, dayRisk, limitNow, sizing, goal, gainAt, mins };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLX = api;
 })(this);
