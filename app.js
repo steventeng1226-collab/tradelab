@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.9.19 */
+/* TradeLab 前端 v1.9.21 */
 'use strict';
-const APP_VERSION = '1.9.19';
+const APP_VERSION = '1.9.21';
 const $ = s => document.querySelector(s);
 const N = Object.assign({}, TL.NAMES, DL.NAMES);
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -171,7 +171,7 @@ const dayGap = d => Math.max(0, Math.round((Date.parse(TLM.nowTW().slice(0, 10))
 // v1.4.0 昨天最弱的那檔要放空（不管有沒有勾理由）→ 顯示歷史結果；勾了理由但其實不是最弱 → 也講清楚
 function weakNote(it) {
   const m = st.m, w = m.weakest, f = st.form, tick = f && f.reasons.includes('前一天最弱勢'), S = TLA.WEAK_STATS[it.t]; if (!w || !it.t || it.dir !== 'short' || !S || (!tick && w.t !== it.t)) return '';
-  const head = w.t === it.t ? `${N[it.t]}是 ${m.last.slice(5).replace('-', '/')} 三檔最弱（${pct(w.chg)}）` : `${m.last.slice(5).replace('-', '/')} 最弱的是${N[w.t]}（${pct(w.chg)}），不是${N[it.t]}`;
+  const head = w.t === it.t ? `${N[it.t]}是 ${m.last.slice(5).replace('-', '/')} 四檔最弱（${pct(w.chg)}）` : `${m.last.slice(5).replace('-', '/')} 最弱的是${N[w.t]}（${pct(w.chg)}），不是${N[it.t]}`;
   return `<div class="szn bad"><b>${head}</b><br>${N[it.t]}前一天最弱、大盤又開低時，開盤放空、收盤回補：${S[0]} 次，勝率 <b>${(S[1] * 100).toFixed(1)}%</b>，平均 <b>${(S[2] * 100).toFixed(2).replace('-', '−')}%</b><br>${S[1] < 0.45 ? '輸多贏少，這個理由不能單獨用' : '和丟銅板差不多，這個理由沒有優勢'}<br><small>2018 起，已扣手續費和稅，沒算滑價和漲停買不回</small></div>`;
 }
 function invalBox(it, i) {
@@ -334,7 +334,7 @@ function kb() {
   const A = kbList(), K = st.kbf || (st.kbf = { cat: '', t: '', q: '' }), n = k => A.filter(x => x.cat === k).length;
   return `<div class="card"><div class="big">知識庫</div><div class="muted">共 ${A.length} 張。機率不是保證，要看次數和限制</div>
     <input id="kq" type="search" placeholder="搜尋，例如：漲停" value="${esc(K.q)}"><div class="chips">${[['', '全部']].concat(Object.entries(TLK.CATS)).map(([k, l]) => `<button class="chip ${K.cat === k ? 'sel' : ''}" data-kc="${k}">${l}${k ? ' ' + n(k) : ''}</button>`).join('')}</div>
-    <div class="chips">${[['', '不分股票'], ['2327', '國巨'], ['2492', '華新科'], ['3026', '禾伸堂']].map(([k, l]) => `<button class="chip ${K.t === k ? 'sel' : ''}" data-ks="${k}">${l}</button>`).join('')}</div>
+    <div class="chips">${[['', '不分股票']].concat(DL.STOCKS.map(t => [t, N[t]])).map(([k, l]) => `<button class="chip ${K.t === k ? 'sel' : ''}" data-ks="${k}">${l}</button>`).join('')}</div>
     <button class="btn primary full" id="kAdd">＋ 寫一則心得</button><button class="btn full" id="kPaste">匯入卡片</button><button class="btn full" id="kCopy">複製給 AI（目前篩選的卡片）</button></div>${(() => { const R = TLK.repeats(m.kb); return R.length ? `<div class="card warn"><b>⚠ 有 ${R.reduce((a, x) => a + x.length - 1, 0)} 張重複</b>${R.map(a => `<div>${esc(a[0].title)}</div>`).join('')}<button class="btn full" data-kdup>只留最新的</button></div>` : ''; })()}
     ${Object.keys(TLK.CATS).map(k => { const L = A.filter(x => x.cat === k); return L.length ? `<div class="card tight" data-kgrp><div class="kh ${k}">${TLK.CATS[k]}</div>${L.map(kbCard).join('')}</div>` : ''; }).join('')}<div id="kNone" class="card" hidden>沒有符合的卡片</div>${back}`;
 }
@@ -379,7 +379,7 @@ function lampCard(full) {
     ${s && s.n ? `<div class="limnote ${dn ? 'dn' : 'up'}"><b>過去一年費半${dn ? '大跌' : '大漲'} ${s.n} 次，隔天：</b><table class="cmp"><tr><th></th><th>${dn ? '開低' : '開高'}</th><th>${dn ? '收跌' : '收漲'}</th></tr>${TLP.STK.map(t => `<tr><td>${N[t]}</td><td>${P0(s.by[t].open)}</td><td>${P0(s.by[t].close)}</td></tr>`).join('')}</table></div>` : ''}
     <div class="muted">燈號只是參考；台灣 09:30（越南 08:30）前不下單</div>
     ${full ? `<details><summary>「大跌」怎麼定義？</summary><table class="cmp"><tr><th></th><th>費半、日本三檔</th><th>台指期開盤</th></tr><tr><td><b>大跌</b></td><td>−${q(T.sox.big)} 以下</td><td>−${q(T.txf.big)} 以下</td></tr><tr><td>跌</td><td>−${q(T.sox.mid)}～−${q(T.sox.big)}</td><td>−${q(T.txf.mid)}～−${q(T.txf.big)}</td></tr><tr><td>小跌</td><td>−0.3%～−${q(T.sox.mid)}</td><td>−0.3%～−${q(T.txf.mid)}</td></tr><tr><td>平</td><td>±0.3% 以內</td><td>±0.3% 以內</td></tr></table><div class="muted">漲用一樣的數字。日本三檔是平均。開盤沒跌，不代表當天安全：大盤收盤跌 3% 以上的日子，16% 開盤幾乎沒跌（2018 年起 44 天）。台指期的標準用大盤開盤推算，滿 60 天再檢查</div></details>
-    <details><summary>燈號準不準（自動累積，目前 ${R.n} 天）</summary>${rows ? `<table class="cmp"><tr><th>燈號</th><th>天數</th><th>三檔平均開低</th><th>收跌</th></tr>${rows}</table>` : ''}<div class="muted">每一種滿 30 天再下結論</div></details>` : ''}
+    <details><summary>燈號準不準（自動累積，目前 ${R.n} 天）</summary>${rows ? `<table class="cmp"><tr><th>燈號</th><th>天數</th><th>四檔平均開低</th><th>收跌</th></tr>${rows}</table>` : ''}<div class="muted">每一種滿 30 天再下結論</div></details>` : ''}
     <button class="btn full" data-lamp>更新燈號</button></div>`;
 }
 async function lampPull(quiet) {
@@ -397,7 +397,7 @@ const patLine = (t, k) => { const z = st.m.sig.pat[t].all[k]; return `過去 ${z
 const uLine = u => `收漲機率：大盤開高 ${P0(u.up.cc)}、開低 ${P0(u.dn.cc)}。放空有 ${P0(u.all.stop)} 碰到 3% 停損`;
 function uBox() {
   const g = st.m.sig, u = g.u; if (!u || !u.all.n) return ''; const now = g.day === st.m.today && g.lamp.L[1].v != null ? TLP.mkOf(g.lamp.L[1].v) : '', r = (k, l) => `<tr class="${now === k ? 'now' : ''}"><td>${l}</td><td>${u[k].n}</td><td><b>${P0(u[k].cc)}</b></td><td>${P0(u[k].oc)}</td><td>${P0(u[k].stop)}</td></tr>`;
-  return `<b>連兩天 ${ico('bowl')} 的第三天，搭配大盤</b><table class="cmp ub"><tr><th>大盤</th><th>次數</th><th>收漲</th><th>開盤後<br>再漲</th><th>放空<br>碰停損</th></tr>${r('all', '全部')}${r('up', '開高')}${r('mid', '開平')}${r('dn', '開低')}</table>${now ? `<div class="szn">今天台指期開盤 ${pct(g.lamp.L[1].v, 2)}，看「${{ up: '開高', mid: '開平', dn: '開低' }[now]}」那一列</div>` : ''}<div class="muted">三檔合計，2015/6 起。收漲＝比前一天收盤高。大盤用 0053 開盤，差 0.3% 以上才算開高、開低。放空＝開盤價放空，當天碰到 3% 停損${u.ctl == null ? '' : `；波動差不多的日子是 ${P0(u.ctl)}`}。次數少，只當參考</div>`;
+  return `<b>連兩天 ${ico('bowl')} 的第三天，搭配大盤</b><table class="cmp ub"><tr><th>大盤</th><th>次數</th><th>收漲</th><th>開盤後<br>再漲</th><th>放空<br>碰停損</th></tr>${r('all', '全部')}${r('up', '開高')}${r('mid', '開平')}${r('dn', '開低')}</table>${now ? `<div class="szn">今天台指期開盤 ${pct(g.lamp.L[1].v, 2)}，看「${{ up: '開高', mid: '開平', dn: '開低' }[now]}」那一列</div>` : ''}<div class="muted">四檔合計，2015/6 起（信昌電有資料的日子）。收漲＝比前一天收盤高。大盤用 0053 開盤，差 0.3% 以上才算開高、開低。放空＝開盤價放空，當天碰到 3% 停損${u.ctl == null ? '' : `；波動差不多的日子是 ${P0(u.ctl)}`}。次數少，只當參考</div>`;
 }
 function patAlert() {
   const g = st.m.sig; if (!g.patDay) return ''; const A = TLP.STK.flatMap(t => ['dome', 'bowl'].filter(k => g.pat[t] && g.pat[t][k] >= 2).map(k => [t, k])); if (!A.length) return '';
@@ -406,7 +406,7 @@ function patAlert() {
 // 比平常多幾個百分點；負的、或次數不到 10 次的用灰色
 const more = a => { if (!a.n || a.rate == null || a.base == null) return '—'; const v = Math.round(a.rate * 100) - Math.round(a.base * 100); return `<b class="${v > 0 && a.n >= 10 ? '' : 'gy'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}</b>`; };
 // v1.9.12 每一天的走勢小圖：試算表每天收盤後存的 5 分 K；標出自己的買賣點
-const DCT = ['2327', '2492', '3026', '0053'], dcSt = () => st.dc || (st.dc = { t: (st.m.dAct.fills.slice(-1)[0] || { t: '2492' }).t, n: 10 });
+const DCT = DL.TICKERS, dcSt = () => st.dc || (st.dc = { t: (st.m.dAct.fills.slice(-1)[0] || { t: '2492' }).t, n: 10 });
 const dcDays = () => { const c = dcSt(); return st.m.M.cal.filter(d => d <= st.m.today).slice(-c.n).reverse(); };
 const dcTrades = (t, d) => { const S = {}, A = []; st.m.dAct.fills.filter(f => f.t === t && f.date === d && !f.blocked).forEach(f => A.push([String(f.time).slice(0, 5), +f.price, /買/.test(f.kind), +f.shares])); (st.data.user.past || []).filter(x => x.t === t && x.date === d).forEach(x => { (x.entries || []).forEach(e => A.push([e[0], e[1], false, e[2]])); (x.exits || []).forEach(e => A.push([e[0], e[1], true, e[2]])); }); return A.filter(a => a[1] > 0).sort((a, b) => String(a[0]) < String(b[0]) ? -1 : 1).filter(a => { const k = a.slice(0, 3).join(); return S[k] ? false : S[k] = 1; }); };
 const dcTraded = (t, d) => !!(st.m.hist && st.m.hist.view.groups.some(g => g.t === t && (g.d === d || (g.lots || []).some(l => l.d === d))));
@@ -439,7 +439,7 @@ function bindDc() {
 function patCard() {
   const g = st.m.sig, one = t => { const x = g.pat[t].last; return !x || !x.s ? '缺資料' : x.s.k ? (g.pat[t][x.s.k] > 1 ? `連 ${g.pat[t][x.s.k]} 天 ` : '') + ico(x.s.k, g.pat[t][x.s.k]) : '都不是'; }, tb = (k, h) => `<table class="cmp"><tr><th>連兩天 ${ico(k)}</th><th>次數</th><th>${h}</th><th>平常<br>每一天</th><th>多幾 %</th><th>今年</th></tr>${TLP.STK.filter(t => g.pat[t]).map(t => { const a = g.pat[t].all[k], y = g.pat[t].year[k]; return `<tr><td>${N[t]}</td><td>${a.n}</td><td><b>${a.n ? P0(a.rate) : '—'}</b></td><td>${P0(a.base)}</td><td>${more(a)}</td><td>${y.n ? y.hit + '／' + y.n : '—'}</td></tr>`; }).join('')}</table>`;
   if (!TLP.STK.some(t => g.pat[t])) return ''; return `<div class="card tight"><div class="ch"><b>一天的走勢形狀</b><span class="muted">收盤 ${sd(st.m.last)}</span></div>${TLP.STK.filter(t => g.pat[t]).map(t => `<div class="lp"><span>${N[t]}</span><b>${one(t)}</b></div>`).join('')}
-    ${dcBox()}${uBox()}${tb('dome', '第三天<br>開盤後跌')}<details><summary>連兩天 ${ico('bowl')}，三檔分開看</summary>${tb('bowl', '第三天<br>開高')}</details><div class="muted">「平常每一天」＝不看形狀，全部日子算進去的機率。「多幾 %」夠大才有用；灰色＝沒比較好，或不到 10 次</div><details><summary>怎麼認定？</summary><div class="muted">用日線看。${ico('dome')} 衝高後跌回：上影 2% 以上，收在當天最低 40%。${ico('bowl')} 殺低後拉回：下影 2% 以上，收在當天上半部。2015/6 起，每天收盤後自動更新。次數少，只當參考</div></details>${cupBox()}</div>`;
+    ${dcBox()}${uBox()}${tb('dome', '第三天<br>開盤後跌')}<details><summary>連兩天 ${ico('bowl')}，四檔分開看</summary>${tb('bowl', '第三天<br>開高')}</details><div class="muted">「平常每一天」＝不看形狀，全部日子算進去的機率。「多幾 %」夠大才有用；灰色＝沒比較好，或不到 10 次</div><details><summary>怎麼認定？</summary><div class="muted">用日線看。${ico('dome')} 衝高後跌回：上影 2% 以上，收在當天最低 40%。${ico('bowl')} 殺低後拉回：下影 2% 以上，收在當天上半部。2015/6 起，每天收盤後自動更新。次數少，只當參考</div></details>${cupBox()}</div>`;
 }
 // v1.9.1 倒碗／正碗：持續觀察，自動累計；重點看守停損、扣費用後有沒有賺
 function cupBox() {
@@ -838,10 +838,28 @@ function tgtNote(it) {
 const zoneRows = () => DL.STOCKS.map(t => { const s = zSer(t), r = TLZ.range(s), z = s && TLZ.at({ d: s.d.slice(0, -1), c: s.c.slice(0, -1) }, s.c[s.c.length - 1]); return { t, r, z, low: !!z && z.low, bo: !!z && z.bounce }; }).filter(x => x.z);
 // v1.9.18 首頁標題下面的一句：有股票在低點區或反彈中才出現
 function zoneWarn() { const R = zoneRows(), nm = A => A.map(x => N[x.t]).join('、'), L = R.filter(x => x.low), B = R.filter(x => x.bo); return (L.length ? `<div class="zwn">低點區，放空風險高：${nm(L)}</div>` : '') + (B.length ? `<div class="zwn">反彈中，別追買留倉：${nm(B)}</div>` : ''); }
+// v1.9.20 手動更新收盤價：交易日台灣 16:00（越南 15:00）以後；need＝現在應該要有的那一天
+// 四檔都要有才算最新（有幾檔先到時，m.last 已經是今天）
+const lastPx = t => (st.m.quotes[t] || {}).day || '';
+const closeState = () => { const m = st.m, n = TLM.nowTW(), d = n.slice(0, 10), hm = n.slice(11, 16), td = m.isTd(d), ok = !(td && hm >= '09:00' && hm < '16:00'), need = td && hm >= '16:00' ? d : prevTd(d), L = DL.TICKERS.filter(t => st.m.quotes[t]).map(t => [t, lastPx(t)]); return { ok, need, d, fresh: L.every(x => x[1] >= need), has: L.map(x => x[1]).sort()[0], miss: L.filter(x => x[1] < need).map(x => x[0]) }; };
+function closeBar() {
+  const c = closeState(); return `<div class="clb"><span>資料到 <b>${sd(c.has)}</b><br>${c.fresh ? '<b class="okt">✔ 最新</b>' : `<b class="ng">還沒有 ${sd(c.need)}${c.miss.length < st.m.M.all.length ? '：' + c.miss.map(t => N[t]).join('、') : ''}</b>`}</span><button class="btn ${c.ok && !c.fresh ? 'primary' : ''}" id="clNow" ${st.clBusy ? 'disabled' : ''}>${st.clBusy ? '抓取中…約 20 秒' : '更新收盤價'}</button></div>${c.ok || c.has >= c.d ? '' : '<div class="muted">今天的收盤價，越南 15:00 以後可以更新</div>'}`;
+}
+async function closeNow() {
+  if (st.clBusy) return; const c = closeState(), again = () => { if ($('#clNow') && !$('#modal').hidden) zoneModal(); }; if (!c.ok) return toast(c.has >= c.d ? '今天的收盤價已經有了' : '收盤資料還沒出來，越南 15:00 以後再按');
+  st.clBusy = true; again(); if (!$('#clNow')) toast(`正在抓 ${sd(c.need)} 的收盤價，約 20 秒`); let r;
+  try { r = await api({ method: 'POST', body: { action: 'closenow' } }, 120000); } catch (e) { r = { ok: false, error: '沒有連上後端，請再按一次' }; }
+  await load(true); st.clBusy = false; again(); if (st.err) return;   // load 失敗時它自己會說
+  const z = closeState(); if (z.fresh && (r.ok || !c.fresh)) return toast(`✔ 收盤價已更新到 ${sd(z.has)}`);
+  toast(r.ok ? `${z.miss.map(t => N[t]).join('、')}還抓不到 ${sd(z.need)} 的收盤價，晚一點再按` : /未知動作/.test(r.error) ? '後端還是舊版，請更新 Code.gs 並重新部署' : r.error);
+}
+// 右上角 ↻：重新讀取後還是沒有該有的收盤價，就順便請後端去抓
+async function reload() { if (st.clBusy) return; await load(true); if (!st.err && st.m && closeState().ok && !closeState().fresh) closeNow(); }
 function zoneModal() {
   const m = st.m, R = zoneRows(); if (!R.length) return toast('股價還沒讀到');
   const row = x => `<div class="zr"><div class="hl"><b>${N[x.t]}　${+x.z.price.toFixed(1)}</b>${x.r && x.r.broken ? '<b class="ztag">跌破下緣，區間失效</b>' : x.low ? '<b class="ztag">低點區</b>' : x.bo ? '<b class="ztag">反彈中</b>' : ''}</div><div class="z60">${trendSvg(x.t, x.r, 60)}</div><div class="z20">${trendSvg(x.t, x.r, 20)}</div></div>`;
-  modal(`<div class="big">股價位置圖</div>${zwBtn}${R.map(row).join('')}<div class="muted">收盤 ${sd(m.last)}。灰色＝警戒區：靠近下緣 5% 不放空，靠近上緣 5% 不追買。上下緣用最近一次跌到底、又反彈 15% 以上的低點和高點；跌破後改用 60 日最低。只是提醒，不代表一定會漲跌</div><button class="btn full" data-close>關閉</button>`);
+  modal(`<div class="big">股價位置圖</div>${closeBar()}${zwBtn}${R.map(row).join('')}<div class="muted">收盤 ${sd(m.last)}。灰色＝警戒區：靠近下緣 5% 不放空，靠近上緣 5% 不追買。上下緣用最近一次跌到底、又反彈 15% 以上的低點和高點；跌破後改用 60 日最低。只是提醒，不代表一定會漲跌</div><button class="btn full" data-close>關閉</button>`);
+  $('#clNow').onclick = closeNow;
 }
 // 違規率管制圖：用自己的交易算，不是股價
 function violChart() {
@@ -908,7 +926,7 @@ function uNote(it, d) {
 }
 // 盤中大盤和個股：用市場頁的行情（可能延遲約 20 分鐘）
 function live() {
-  const m = st.m, k = st.mk; if (!k) return null; const g = s => { const x = (k.rows || []).find(z => z.sym === s); return x && !x.error && x.time && x.time.slice(0, 10) === m.today && x.time.slice(11, 16) >= '09:00' ? x : null; }, a = g('0053.TW'), b = g('^TWII'), T = {}; DL.STOCKS.forEach(t => { T[t] = g(t + '.TW'); });
+  const m = st.m, k = st.mk; if (!k) return null; const g = s => { const x = (k.rows || []).find(z => z.sym === s); return x && !x.error && x.time && x.time.slice(0, 10) === m.today && x.time.slice(11, 16) >= '09:00' ? x : null; }, a = g('0053.TW'), b = g('^TWII'), T = {}; DL.STOCKS.forEach(t => { T[t] = g(DL.sym(t)); });
   if (!a && !b) return null; const V = [a, b].filter(Boolean).map(x => x.chg); return { a, b, T, up: V.some(v => v >= 0.01), dn: V.some(v => v <= -0.01), time: (a || b).time.slice(11, 16) };
 }
 const tuAll = () => { try { const x = JSON.parse(flag('tu') || '{}'); return x.d === st.m.today ? x.u : {}; } catch (e) { return {}; } };
@@ -1139,8 +1157,8 @@ function statsCard() {
 // ---------- ② 我的決定 ----------
 function decide() {
   const m = st.m, paused = String(m.cfg.dPaused) === 'true';
-  const mkt = `<div class="card tight"><b>行情</b>（收盤 ${m.last.slice(5)}）<table class="cmp"><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>PE<br><small>近兩季年化</small></th><th>PE<br><small>過去四季</small></th><th>分位</th></tr>${TL.TICKERS.map(t => {
-    const q = m.quotes[t], dg = m.diag.find(x => x.t === t), lq = st.quotes[t];
+  const mkt = `<div class="card tight"><b>行情</b>（收盤 ${m.last.slice(5)}）<table class="cmp"><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>PE<br><small>近兩季年化</small></th><th>PE<br><small>過去四季</small></th><th>分位</th></tr>${m.M.all.map(t => {
+    const q = m.quotes[t]; if (!q || q.close == null) return ''; const dg = m.diag.find(x => x.t === t), lq = st.quotes[t];
     const lf = m.limitLast[t];
     return `<tr><td>${N[t]}${lf ? `<span class="lim ${lf}">${lf === 'up' ? '漲停' : '跌停'}</span>` : ''}</td><td>${q.close.toFixed(2)}${lq ? `<br><small>即時 ${lq.price}</small>` : ''}</td><td class="${cls(q.close / q.prev - 1)}">${pct(q.close / q.prev - 1, 2)}</td><td>${dg && dg.pe ? dg.pe.toFixed(1) : '—'}</td><td>${dg && dg.pe && m.peT(t) ? m.peT(t).toFixed(1) : '—'}</td><td>${dg && dg.pct != null ? 'P' + Math.round(dg.pct) : '—'}</td></tr>`;
   }).join('')}</table><div class="muted">PE（本益比）用已公布的財報，不是預估。近兩季年化＝最近兩季 EPS × 2；分位＝它在近 3 年的位置，B 組規則用這個</div>${limitNote(m)}<div class="foot"><span class="muted">只有公開數據；B、C 判斷送出計畫後揭曉</span><button class="btn small" id="qAll">抓即時</button></div></div>`;
@@ -1310,7 +1328,7 @@ function fillsCard() {
   <label class="btn full" style="text-align:center;margin-top:8px">📷 讀截圖<input id="ocrFile" type="file" accept="image/*" multiple hidden></label><button class="btn full" id="clBtn">用 Claude 讀</button>${shotCard()}
   <details class="how"><summary>怎麼截圖、怎麼填？</summary><div class="szn"><b>委託明細</b>：有「已成交」的，買和賣都要<br><b>損益明細</b>：右下角有損益金額的；「--」不用<br>同一檔的圖，請一次選完</div><div class="muted">「理由」可以事後補，同一天同一檔共用一份。違規也要照實記錄，照算損益。點開卡片可以加行為標籤（例：開盤追價）或作廢。違規有 ${Object.keys(TLX.VT).length} 種：${Object.values(TLX.VT).join('、')}。開盤前有寫計畫的，09:30 前成交不算。截圖請先裁掉帳號；讀出的數字要你確認才存。截圖只暫存在手機，存入後就刪掉。</div></details>
   ${tradeList()}
-  ${sum ? `<div class="muted">累計：已實現 ${money(sum.realizedCum)}｜未實現 ${money(sum.unreal)}｜合計 <b class="${cls(sum.cum)}">${money(sum.cum)}</b>｜手續費 ${Math.round(m.dOpt.disc * 10)} 折</div>` : ''}</div>`;
+  ${sum ? `<div class="muted">累計：已實現 ${money(sum.realizedCum)}｜未實現 ${money(sum.unreal)}｜合計 <b class="${cls(sum.cum)}">${money(sum.cum)}</b>｜手續費 ${+(m.dOpt.discAt(m.today) * 10).toFixed(1)} 折</div>` : ''}</div>`;
 }
 // v1.9.2 對不起來時，直接說缺什麼
 function reconWhy(r) {
@@ -1868,23 +1886,23 @@ function groupsHelp() {
     ['D 真實', '照券商成交回報輸入；盤中可分批（不超過上限）、可當沖或出場；計畫外、超過上限、反手也照實記錄並標紅色違規', '真實操作的結果']];
   return `<details class="help"><summary>各組說明（A／A'／B／C／D）</summary>
   <table class="cmp"><tr><th>組</th><th>怎麼做</th><th>看什麼</th></tr>${g.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
-  <div class="muted">A～C：本金 150 萬，起跑日先買 50% 0053（A 為 99.5%）；B／C 單一個股 ≤ 淨值 25%、同時一檔。D：本金不限，最多同時 2 檔，放空只限三檔個股；費用照實際（手續費折扣、證交稅 0.3%、當沖 0.15%、0053 0.1%、融券 0.08%、融資利息）。</div>
+  <div class="muted">A～C：本金 150 萬，起跑日先買 50% 0053（A 為 99.5%）；B／C 單一個股 ≤ 淨值 25%、同時一檔。D：本金不限，最多同時 2 檔，放空只限四檔個股（國巨、華新科、禾伸堂、信昌電）；費用照實際（手續費折扣、證交稅 0.3%、當沖 0.15%、0053 0.1%、融券 0.08%、融資利息）。</div>
   <div class="muted">比較：B−D＝紀律的價值｜C−B＝AI 的價值｜D 真實−D 計畫＝盤中操作的價值</div></details>`;
 }
 function showSettings(err) {
-  const c = st.m ? st.m.dOpt : { disc: 0.5, rate: 0.065 };
+  const c = st.m ? st.m.dOpt : { disc0: 0.5, disc2: 0.4, feeFrom: '2027-01-01', rate: 0.065 };
   modal(`<div class="big">設定</div>${err ? `<p class="ng">${esc(err)}</p>` : ''}
   <label>後端網址（GAS 部署網址）</label><input id="sUrl" value="${esc(localStorage.getItem(LS.url) || '')}">
   <label>密碼（試算表 Config 的 apiKey）</label><input id="sKey" value="${esc(localStorage.getItem(LS.key) || '')}">
-  ${st.m ? `<label>D 組手續費折扣（5 折＝0.5）</label><input id="sDisc" type="number" step="0.01" value="${c.disc}">
+  ${st.m ? `<label>D 組手續費折扣（5 折＝0.5）</label><div class="grid-in"><label>原本<input id="sDisc" type="number" step="0.01" value="${c.disc0}"></label><label>新折扣<input id="sDisc2" type="number" step="0.01" value="${c.disc2}"></label></div><label>新折扣從哪天起（成交日）</label><input id="sFrom" type="date" value="${c.feeFrom}"><div class="muted">之前的成交照原本折扣算，不會重算</div>
   <label>D 組融資年利率（6.5%＝0.065）</label><input id="sRate" type="number" step="0.001" value="${c.rate}">
   <label>每日虧損上限（元）</label><input id="sLim" type="number" inputmode="numeric" step="1000" value="${st.m.loss.lim.limit}"><div class="muted">調低立即生效；調高要到下一個交易日才生效${st.m.loss.lim.next ? `（已排定 ${st.m.loss.lim.from} 起 ${money(st.m.loss.lim.next)}）` : ''}</div>` : ''}
   <button class="btn primary full" id="sSave">儲存</button>${st.m ? '<button class="btn full" data-close>取消</button>' : ''}
   ${groupsHelp()}`);
   $('#sSave').onclick = async () => {
     localStorage.setItem(LS.url, $('#sUrl').value.trim()); localStorage.setItem(LS.key, $('#sKey').value.trim());
-    const d = $('#sDisc'), r = $('#sRate');
-    if (d && (+d.value !== c.disc || +r.value !== c.rate)) { const x = await api({ method: 'POST', body: { action: 'setcfg', feeDiscount: +d.value, marginRate: +r.value } }); if (!x.ok) toast(x.error); }
+    const d = $('#sDisc'), d2 = $('#sDisc2'), fr = $('#sFrom'), r = $('#sRate');
+    if (d && (+d.value !== c.disc0 || +d2.value !== c.disc2 || fr.value !== c.feeFrom || +r.value !== c.rate)) { const x = await api({ method: 'POST', body: { action: 'setcfg', feeDiscount: +d.value, feeDiscount2: +d2.value, feeFrom: fr.value, marginRate: +r.value } }); if (!x.ok) toast(x.error); }
     const lm = $('#sLim'); if (lm && +lm.value !== st.m.loss.lim.limit) { const x = await api({ method: 'POST', body: { action: 'setcfg', dayLossLimit: +lm.value } }); toast(!x.ok ? x.error : x.from ? `新上限 ${x.from} 生效` : '每日上限已更新'); }
     closeModal(); load(true);
   };
@@ -1923,7 +1941,7 @@ function bindPage() {
   document.querySelectorAll('[data-loss]').forEach(d => d.ontoggle = () => { st.lossOpen = st.lossOpen || {}; st.lossOpen[d.dataset.loss] = d.open; });
   on('[data-acc]', b => { st.perfAcc = b.dataset.acc; st.tradesOpen = true; });
   on('[data-chart]', b => { st.chart = b.dataset.chart; });
-  bind('#qAll', async () => { for (const t of TL.TICKERS) { try { await fetchQuote(t); } catch (e) {} } render(); });
+  bind('#qAll', async () => { for (const t of st.m.M.all) { try { await fetchQuote(t); } catch (e) {} } render(); });
   bind('#modify', () => { st.sent = null; st.form = { items: [newItem()], none: false, reasons: [], conf: null, note: '', late: false, lateDate: st.m.today, modify: true }; render(); });
   bind('#fSave', saveFill);
   bindShot(); { const c = $('#clBtn'); if (c) c.onclick = claudeModal; }
@@ -1997,7 +2015,7 @@ function copy(text) { navigator.clipboard.writeText(text).then(() => toast('已�
 let toastT; function toast(msg) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:96px;background:#000;color:#fff;padding:12px;border-radius:10px;font-weight:800;z-index:30;text-align:center'; document.body.appendChild(el); } el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 3500); }
 
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => go(b.dataset.p));
-$('#btnReload').onclick = () => load(true);
+$('#btnReload').onclick = reload;
 $('#btnSet').onclick = () => showSettings();
 setInterval(tick, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 if ('serviceWorker' in navigator) {

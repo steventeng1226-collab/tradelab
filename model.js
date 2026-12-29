@@ -91,11 +91,13 @@ function build(data, now) {
   // ---------- D 組 v1.1.0：開盤前計畫線 vs 真實成交線（本金不限，看損益金額） ----------
   const plansAll = (user.plans || []).filter(p => p.fill >= runStart), plansBy = DL.originalPlans(plansAll);
   const raw = data.prices || {}, hl = {};
-  for (const t of TL.TICKERS) { const r = raw[t], m = {}; if (r && r.h) r.ts.forEach((ts, i) => { const d = new Date((ts + 8 * 3600) * 1000).toISOString().slice(0, 10); if (d) m[d] = [r.h[i], r.l[i]]; }); hl[t] = m; }
+  for (const t of M.all) { const r = raw[t], m = {}; if (r && r.h) r.ts.forEach((ts, i) => { const d = new Date((ts + 8 * 3600) * 1000).toISOString().slice(0, 10); if (d) m[d] = [r.h[i], r.l[i]]; }); hl[t] = m; }
   const px = (t, d, k) => { const S = M.s[t]; if (!S || !calSet.has(d) || !(S.vol[d] > 0)) return null;
     if (k === 'o') return S.native_o[d]; if (k === 'c') return S.native_c[d];
     const x = hl[t][d]; if (!x || x[0] == null) return null; const f = S.native_c[d] / S.adj_c[d]; return (k === 'h' ? x[0] : x[1]) * f; };
-  const dOpt = { disc: cfg.feeDiscount === '' || cfg.feeDiscount == null ? 0.5 : +cfg.feeDiscount, rate: cfg.marginRate === '' || cfg.marginRate == null ? 0.065 : +cfg.marginRate,
+  // v1.9.21 手續費 2027/1/1 起 4 折（Config：feeDiscount2、feeFrom；沒有就用預設）
+  const disc0 = cfg.feeDiscount === '' || cfg.feeDiscount == null ? 0.5 : +cfg.feeDiscount, feeFrom = cfg.feeFrom ? String(cfg.feeFrom).slice(0, 10) : '2027-01-01', disc2 = cfg.feeDiscount2 === '' || cfg.feeDiscount2 == null ? 0.4 : +cfg.feeDiscount2, discAt = DL.discOf(disc0, [[feeFrom, disc2]]);
+  const dOpt = { disc: discAt(hm > '13:30' ? addDays(today, 1) : today), discAt, disc0, disc2, feeFrom, rate: cfg.marginRate === '' || cfg.marginRate == null ? 0.065 : +cfg.marginRate,
     px, days: cal.filter(d => d >= runStart), start: runStart, div: (t, d) => M.div[t] && M.div[t][d] ? M.div[t][d][0] : 0 };
   // ---------- v1.2.0 分析用：前一日收盤（依除權事件調整）、漲跌停標記、下一交易日 ----------
   const cIdx = Object.fromEntries(cal.map((d, i) => [d, i]));
@@ -104,7 +106,7 @@ function build(data, now) {
   const limitOn = (t, d) => TLA.limitFlag(px(t, d, 'c'), ref(t, d));
   const limitPrev = (t, d) => { const p = d && prevTd(d); return p ? limitOn(t, p) : null; };
   const actx = { px, ref, next: nextTd, limitPrev };
-  const limitLast = Object.fromEntries(TL.TICKERS.filter(t => t !== '0053').map(t => [t, limitOn(t, last)]));
+  const limitLast = Object.fromEntries(M.all.filter(t => t !== '0053').map(t => [t, limitOn(t, last)]));
   // v1.9.0：試跑前就有的部位（對帳單），賣掉時不能當成放空
   const old0 = Array.isArray(user.stmt) && user.stmt.length ? TLH.holdAt(TLH.fix(user.stmt.map(TLH.row), user.past).rows, trialStart) : {}, uFills = DL.markOld(user.fills || [], old0);
   const dAct = DL.ledger(uFills.filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });   // v1.2.2：違規照實入帳
@@ -148,7 +150,7 @@ function build(data, now) {
   const loss = { ready: Array.isArray(user.past), base: lossBase, lim, all: dAll, lastDay: lastFillDay, ref, rows: barsOf => TLX.enrich(lossBase, barsOf, ref, lim.limit), risk: barsOf => lastFillDay ? TLX.dayRisk(dAll, lastFillDay, barsOf, ref, lim.limit) : null };
   // v1.4.0 缺股價的日子（起跑後）、昨天三檔最弱
   const missing = []; for (const t of TL.TICKERS) for (const d of cal) if (d >= runStart && !(M.s[t].vol[d] > 0)) missing.push({ t, d });
-  const weak = STOCKS.map(t => ({ t, chg: px(t, last, 'c') / ref(t, last) - 1 })).filter(x => isFinite(x.chg)).sort((a, b) => a.chg - b.chg), weakest = weak.length === STOCKS.length ? weak[0] : null;
+  const W = DL.STOCKS.filter(t => M.s[t]), weak = W.map(t => ({ t, chg: px(t, last, 'c') / ref(t, last) - 1 })).filter(x => isFinite(x.chg)).sort((a, b) => a.chg - b.chg), weakest = weak.length === W.length ? weak[0] : null;
   // v1.6.0 下單前紀錄；當沖／留倉選定後不能改：計畫（或第一次記下的）選當沖，收盤還沒平 → 違規
   const checks = user.checks || [], checkReady = Array.isArray(user.checks), modeOf = {}, modeBad = [];
   Object.keys(plansBy).forEach(d => (plansBy[d].items || []).forEach(x => { if (x.act === 'open' && x.mode) modeOf[[d, x.t, x.dir]] = x.mode; }));
@@ -210,7 +212,7 @@ function build(data, now) {
 
   // 今日規則判斷
   const diag = diagnose(M, '2Q', last);
-  const quotes = {}; for (const t of TL.TICKERS) { const S = M.s[t], tr = S.trading, n = tr.length; quotes[t] = { close: S.native_c[tr[n - 1]], prev: S.native_c[tr[n - 2]], day: tr[n - 1] }; }
+  const quotes = {}; for (const t of M.all) { const S = M.s[t], tr = S.trading, n = tr.length; quotes[t] = { close: S.native_c[tr[n - 1]], prev: S.native_c[tr[n - 2]], day: tr[n - 1] }; }
 
   return { now, today, hm, vn: null, phase, runStart, start, capital, cfg, M, last, X, dataReady, revealed, dForX, bSignal, cSignal, cNeedReview,
     actx, limitLast, holders: TLA.holders(user.holders || []),

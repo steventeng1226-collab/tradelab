@@ -1,7 +1,7 @@
 /* TradeLab 開盤前訊號 v1.9.15（純計算，前端與 node 測試共用）：開盤前燈號、倒U／碗狀、當沖比率、條件計畫 */
 (function (root) {
 'use strict';
-const STK = ['2327', '2492', '3026'], JP = ['6981.T', '6976.T', '6762.T'], NM = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂' };
+const STK = ['2327', '2492', '3026', '6173'], JP = ['6981.T', '6976.T', '6762.T'], NM = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂', '6173': '信昌電' };   // v1.9.21 加信昌電
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, rate = (a, f) => a.length ? a.filter(f).length / a.length : null;
 const qt = (a, p) => { const s = a.slice().sort((x, y) => x - y), k = (s.length - 1) * p, i = Math.floor(k); return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (k - i); };
 

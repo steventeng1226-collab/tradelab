@@ -4,7 +4,8 @@
 'use strict';
 const ENGINE_VERSION = '1.0.2';
 const TICKERS = ['2327', '2492', '3026', '0053'], STOCKS = ['2327', '2492', '3026'];
-const NAMES = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂', '0053': '0053' };
+const NAMES = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂', '0053': '0053', '6173': '信昌電' };
+const EXTRA = ['6173'];   // v1.9.21 只給 D 組看（股價、圖、統計），A～C 不交易、不算進交易日曆
 const FEE = 0.001425, FEE_MIN = 20, TAX_STK = 0.003, TAX_ETF = 0.001, SLIP = 0.001, LOT = 1000;
 
 // ---------- 小工具 ----------
@@ -53,6 +54,7 @@ function Market(px, ref, user) {
   const set = new Set(); for (const t of TICKERS) this.s[t].trading.forEach(d => set.add(d));
   this.cal = [...set].sort();
   const cal = this.cal;
+  const ALL = TICKERS.concat(EXTRA.filter(t => px[t] && px[t].ts && px[t].ts.length)); for (const t of ALL) if (!this.s[t]) this.s[t] = new Series(t, px[t]); this.all = ALL;
   this.nextTd = d => { const i = bisectR(cal, d); return i < cal.length ? cal[i] : null; };
   this.tdOnAfter = d => { const i = bisectL(cal, d); return i < cal.length ? cal[i] : null; };
   const kfOf = (ann, time) => (time && time.slice(0, 5) < '13:30') ? this.tdOnAfter(ann) : this.nextTd(ann);
@@ -76,10 +78,10 @@ function Market(px, ref, user) {
   this.ygShares = ref.yg_shares.concat((user.shares || []).map(x => [x.date, x.shares])).sort((a, b) => a[0] < b[0] ? -1 : 1);
   // 股利、減資
   const divs = ref.div.concat(user.div || []);
-  this.div = {}; for (const t of TICKERS) this.div[t] = {};
-  for (const x of divs) this.div[x.t][x.ex] = [x.amt, x.pay || addDays(x.ex, 30)];
+  this.div = {}; for (const t of ALL) this.div[t] = {};
+  for (const x of divs) if (this.div[x.t]) this.div[x.t][x.ex] = [x.amt, x.pay || addDays(x.ex, 30)];
   this.ev = {}; this.refund = {}; this.crWin = {};
-  for (const t of TICKERS) {
+  for (const t of ALL) {
     this.ev[t] = {}; this.refund[t] = {};
     for (const e of this.s[t].events) this.ev[t][e.date] = e.r;
     for (const a of ref.act.concat(user.act || []).filter(x => x.t === t))
@@ -395,6 +397,6 @@ function segStats(nav, a, b) {
   return { ret: v1 / v0 - 1, cagr: Math.pow(v1 / v0, 1 / yrs) - 1, mdd, dd: v1 / peak - 1, v1 };
 }
 
-const api = { ENGINE_VERSION, TICKERS, STOCKS, NAMES, FEE, TAX_STK, SLIP, LOT, Market, simulate, diagnose, segStats, ddiff, addDays, bisectL, pyRound };
+const api = { ENGINE_VERSION, TICKERS, STOCKS, EXTRA, NAMES, FEE, TAX_STK, SLIP, LOT, Market, simulate, diagnose, segStats, ddiff, addDays, bisectL, pyRound };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(this);

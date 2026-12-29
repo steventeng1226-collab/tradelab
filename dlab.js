@@ -5,8 +5,11 @@
  */
 (function (root) {
 'use strict';
-const STOCKS = ['2327', '2492', '3026'], TICKERS = ['2327', '2492', '3026', '0053'];
-const NAMES = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂', '0053': '0053' };
+const STOCKS = ['2327', '2492', '3026', '6173'], TICKERS = ['2327', '2492', '3026', '6173', '0053'];   // v1.9.21 加信昌電（上櫃）
+const NAMES = { '2327': '國巨', '2492': '華新科', '3026': '禾伸堂', '6173': '信昌電', '0053': '0053' };
+const sym = t => t === '6173' ? t + '.TWO' : t + '.TW';   // Yahoo 代號：上櫃是 .TWO
+// v1.9.21 手續費折扣依成交日：sched＝[[起始日, 折扣], ...]，base＝最早的折扣
+const discOf = (base, sched) => d => { let x = base; (sched || []).forEach(s => { if (d >= s[0]) x = s[1]; }); return x; };
 // 交易別：side +1 買、-1 賣；cr 現股 cash／融資 margin／融券 short
 const KINDS = { '現買': { side: 1, cr: 'cash' }, '現賣': { side: -1, cr: 'cash' }, '資買': { side: 1, cr: 'margin' }, '資賣': { side: -1, cr: 'margin' },
   '券賣': { side: -1, cr: 'short' }, '券買': { side: 1, cr: 'short' } };
@@ -43,7 +46,7 @@ function markOld(fills, old) {
  *        clip(出場股數超過持股時只平掉持有的部分，給人性成本拆解用) }
  */
 function ledger(fillsIn, opt) {
-  const disc = opt.disc == null ? 0.5 : +opt.disc, rate = opt.rate == null ? 0.065 : +opt.rate;
+  const disc = opt.disc == null ? 0.5 : +opt.disc, discAt = opt.discAt || (() => disc), rate = opt.rate == null ? 0.065 : +opt.rate;
   const fills = fillsIn.filter(f => !f.void).map((f, i) => ({ ...f, _i: i })).sort((a, b) => (a.date + (a.time || '') + (a.id || '')) < (b.date + (b.time || '') + (b.id || '')) ? -1 : 1);
   const pos = {}, P = t => pos[t] || (pos[t] = { sh: 0, cost: 0, proceeds: 0, loan: 0, intAcc: 0, trade: null });
   const out = [], trades = [], daily = [], byDay = {};
@@ -65,7 +68,7 @@ function ledger(fillsIn, opt) {
       const r = { ...f, fee: 0, tax: 0, sbl: 0, realized: 0, status: 'ok' };
       if (!k || TICKERS.indexOf(t) < 0) { r.status = 'notstock'; r.blocked = true; out.push(r); continue; }
       if (f.old) {   // 只記錄；損益用對帳單的平均成本估（不含融資利息），只給每日上限用
-        const amt = +f.price * +f.shares; r.status = 'old'; r.blocked = true; r.fee = fee(amt, disc); if (k.side < 0) r.tax = fl(amt * (t === '0053' ? TAX_ETF : TAX_STK));
+        const amt = +f.price * +f.shares; r.status = 'old'; r.blocked = true; r.fee = fee(amt, discAt(d)); if (k.side < 0) r.tax = fl(amt * (t === '0053' ? TAX_ETF : TAX_STK));
         r.oldPnl = f.oldAvg == null ? null : k.side < 0 ? amt - r.fee - r.tax - f.oldAvg * f.shares : f.oldAvg * f.shares - amt - r.fee; out.push(r); continue;
       }
       let opens = (k.side > 0 && p.sh >= 0) || (k.side < 0 && p.sh <= 0);
@@ -92,7 +95,7 @@ function ledger(fillsIn, opt) {
       }
       // 價格是否落在當天高低點之間（收盤資料進來後才知道）
       if (opt.px) { const h = opt.px(t, d, 'h'), l = opt.px(t, d, 'l'), tk = (price >= 1000 ? 5 : price >= 500 ? 1 : price >= 100 ? 0.5 : price >= 50 ? 0.1 : 0.05) + 1e-6; r.range = h == null || l == null ? 'pending' : (price <= h + tk && price >= l - tk ? 'ok' : 'out'); }
-      r.fee = fee(amount, disc);
+      r.fee = fee(amount, discAt(d));
       if (k.side < 0) { r.tax = fl(amount * (t === '0053' ? TAX_ETF : TAX_STK)); sellAmt[t] = (sellAmt[t] || 0) + amount; daySell[t] = (daySell[t] || 0) + sh; } else dayBuy[t] = (dayBuy[t] || 0) + sh;
       if (k.cr === 'short' && k.side < 0) r.sbl = fl(amount * SBL_FEE);
       if (!p.trade && p.sh === 0) p.trade = { t, dir: k.side > 0 ? 'long' : 'short', d0: d, pnl: 0, maxCost: 0, fills: 0 };
@@ -222,7 +225,7 @@ const TAGS = ['開盤追價', '臨時加碼', '過早獲利了結', '捨不得�
 
 // ---------- v1.2.1：Gemini 讀截圖後的整理（純函式，前後端與測試共用） ----------
 // 輸入：Gemini 回傳的 records；輸出：待確認的成交 fills、對帳 recons、略過 skipped
-const OCR_NAMES = [['華新科', '2492'], ['華新', '2492'], ['國巨', '2327'], ['禾伸堂', '3026'], ['元大電子', '0053']];
+const OCR_NAMES = [['華新科', '2492'], ['華新', '2492'], ['國巨', '2327'], ['禾伸堂', '3026'], ['信昌電', '6173'], ['信昌', '6173'], ['元大電子', '0053']];
 function ocrTicker(r) {
   const code = String(r.code || '').replace(/\D/g, '');
   if (TICKERS.indexOf(code) >= 0) return code;
@@ -325,6 +328,6 @@ function ocrDup(f, existing) {
     (!f.time || !e.time || String(e.time).slice(0, 5) === f.time.slice(0, 5)));
 }
 
-const api = { KINDS, STOCKS, TICKERS, NAMES, STATUS_TEXT, FEE_RATE, TAX_STK, TAX_DT, TAX_ETF, SBL_FEE, fee, markOld, ledger, planFills, originalPlans, checkFill, humanCost, TAGS, VIOL, daysBetween, ocrNormalize, ocrDup, ocrKind, ocrDate };
+const api = { KINDS, STOCKS, TICKERS, NAMES, sym, discOf, STATUS_TEXT, FEE_RATE, TAX_STK, TAX_DT, TAX_ETF, SBL_FEE, fee, markOld, ledger, planFills, originalPlans, checkFill, humanCost, TAGS, VIOL, daysBetween, ocrNormalize, ocrDup, ocrKind, ocrDate };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DL = api;
 })(this);
