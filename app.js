@@ -1,6 +1,6 @@
-/* TradeLab 前端 v1.9.21 */
+/* TradeLab 前端 v1.9.22 */
 'use strict';
-const APP_VERSION = '1.9.21';
+const APP_VERSION = '1.9.22';
 const $ = s => document.querySelector(s);
 const N = Object.assign({}, TL.NAMES, DL.NAMES);
 const st = { page: 'home', data: null, m: null, form: null, quotes: {}, perfAcc: 'D', loading: false, err: null };
@@ -855,10 +855,12 @@ async function closeNow() {
 }
 // 右上角 ↻：重新讀取後還是沒有該有的收盤價，就順便請後端去抓
 async function reload() { if (st.clBusy) return; await load(true); if (!st.err && st.m && closeState().ok && !closeState().fresh) closeNow(); }
+// v1.9.22 前波低點那一行
+function plLine(t) { const q = TLZ.prevLow(zSer(t)); return q ? `<div class="zpl ${q.broken ? 'ng' : ''}">${q.broken ? '已跌破' : ''}前波低點 <b>${+q.p.toFixed(1)}</b>（${sd(q.d)}）${q.broken ? `，低 ${(-q.gap * 100).toFixed(1)}%` : `，現價高 ${(q.gap * 100).toFixed(1)}%`}</div>` : ''; }
 function zoneModal() {
   const m = st.m, R = zoneRows(); if (!R.length) return toast('股價還沒讀到');
-  const row = x => `<div class="zr"><div class="hl"><b>${N[x.t]}　${+x.z.price.toFixed(1)}</b>${x.r && x.r.broken ? '<b class="ztag">跌破下緣，區間失效</b>' : x.low ? '<b class="ztag">低點區</b>' : x.bo ? '<b class="ztag">反彈中</b>' : ''}</div><div class="z60">${trendSvg(x.t, x.r, 60)}</div><div class="z20">${trendSvg(x.t, x.r, 20)}</div></div>`;
-  modal(`<div class="big">股價位置圖</div>${closeBar()}${zwBtn}${R.map(row).join('')}<div class="muted">收盤 ${sd(m.last)}。灰色＝警戒區：靠近下緣 5% 不放空，靠近上緣 5% 不追買。上下緣用最近一次跌到底、又反彈 15% 以上的低點和高點；跌破後改用 60 日最低。只是提醒，不代表一定會漲跌</div><button class="btn full" data-close>關閉</button>`);
+  const row = x => `<div class="zr"><div class="hl"><b>${N[x.t]}　${+x.z.price.toFixed(1)}</b>${x.r && x.r.broken ? '<b class="ztag">跌破下緣，區間失效</b>' : x.low ? '<b class="ztag">低點區</b>' : x.bo ? '<b class="ztag">反彈中</b>' : ''}</div>${plLine(x.t)}<div class="z60">${trendSvg(x.t, x.r, 60)}</div><div class="z20">${trendSvg(x.t, x.r, 20)}</div></div>`;
+  modal(`<div class="big">股價位置圖</div>${closeBar()}${zwBtn}${R.map(row).join('')}<div class="muted">收盤 ${sd(m.last)}。灰色＝警戒區：靠近下緣 5% 不放空，靠近上緣 5% 不追買。上下緣用最近一次跌到底、又反彈 15% 以上的低點和高點；藍色虛線＝前波低點：最近一次的低點，之後反彈 5% 以上；跌破後改用 60 日最低。只是提醒，不代表一定會漲跌</div><button class="btn full" data-close>關閉</button>`);
   $('#clNow').onclick = closeNow;
 }
 // 違規率管制圖：用自己的交易算，不是股價
@@ -983,8 +985,8 @@ const zwBtn = '<div class="zw"><button data-zw="20">20 日</button><button data-
 function dual(z, k, p, lab, aft, end) { const v = z.v.slice(-20), d = z.d.slice(-20), hi = Math.max(...v), z2 = { ...z, v, d, hi, hiI: v.indexOf(hi) }; return `${aft ? '' : zwBtn}<div class="z60">${zoneSvg(z, k, p, lab, aft, end)}</div><div class="z20">${zoneSvg(z2, k, p, lab, aft, end)}</div>`; }
 // 趨勢圖＋灰色警戒區：下緣 5% 內不放空、上緣 5% 內不追買
 function trendSvg(t, r, n) {
-  const s = zSer(t), v = s.c.slice(-n), d = s.d.slice(-n), all = s.c.slice(-60), lo = r && !r.broken ? r.lo : Math.min(...all), hi = r ? r.hi : Math.max(...all), p = v[v.length - 1], mx = Math.max(hi, ...v), mn = Math.min(lo, ...v), X = i => 10 + i * 316 / (n - 1), Y = q => 16 + (mx - q) / (mx - mn || 1) * 120, box = (a, b, f) => `<rect x="4" width="332" y="${Y(a).toFixed(1)}" height="${Math.max(5, Y(b) - Y(a)).toFixed(1)}" fill="${f}"/>`, L = Math.min(lo * 1.05, hi), H = Math.max(hi * 0.95, L), py = Y(p), T = (y, w) => `<text x="8" y="${y.toFixed(1)}" font-size="12.5" font-weight="700" fill="#444" stroke="#fff" stroke-width="3" paint-order="stroke">${w}</text>`;
-  return `<svg viewBox="0 0 340 168" class="zsv" role="img" aria-label="${N[t]} 近 ${n} 日，現在 ${p}">${box(H, L, '#f3f7fd')}${box(hi, H, '#d3d6dc')}${box(L, lo, '#d3d6dc')}<polyline points="${v.map((q, i) => X(i).toFixed(1) + ',' + Y(q).toFixed(1)).join(' ')}" fill="none" stroke="#1d2433" stroke-width="2" stroke-linejoin="round"/>${T(Y(H) - 3, `不追買 ${+H.toFixed(1)}～${+hi.toFixed(1)}`)}${T(Y(lo) - 3, `不放空 ${+lo.toFixed(1)}～${+L.toFixed(1)}`)}<circle cx="${X(v.length - 1)}" cy="${py.toFixed(1)}" r="6" fill="#c62828" stroke="#fff"/><text x="${X(v.length - 1) - 10}" y="${(py < 34 ? py + 20 : py - 9).toFixed(1)}" font-size="14" font-weight="800" text-anchor="end" fill="#a01313" stroke="#fff" stroke-width="4" paint-order="stroke">${+p.toFixed(1)}</text><text x="6" y="164" font-size="12" fill="#555">${sd(d[0])}</text><text x="336" y="164" font-size="12" text-anchor="end" fill="#555">${sd(d[d.length - 1])}</text></svg>`;
+  const s = zSer(t), v = s.c.slice(-n), d = s.d.slice(-n), all = s.c.slice(-60), lo = r && !r.broken ? r.lo : Math.min(...all), hi = r ? r.hi : Math.max(...all), p = v[v.length - 1], pl = TLZ.prevLow(s), mx = Math.max(hi, ...v), mn = Math.min(lo, ...v, pl ? pl.p : Infinity), X = i => 10 + i * 316 / (n - 1), Y = q => 16 + (mx - q) / (mx - mn || 1) * 120, box = (a, b, f) => `<rect x="4" width="332" y="${Y(a).toFixed(1)}" height="${Math.max(5, Y(b) - Y(a)).toFixed(1)}" fill="${f}"/>`, L = Math.min(lo * 1.05, hi), H = Math.max(hi * 0.95, L), py = Y(p), T = (y, w) => `<text x="8" y="${y.toFixed(1)}" font-size="12.5" font-weight="700" fill="#444" stroke="#fff" stroke-width="3" paint-order="stroke">${w}</text>`;
+  return `<svg viewBox="0 0 340 168" class="zsv" role="img" aria-label="${N[t]} 近 ${n} 日，現在 ${p}">${box(H, L, '#f3f7fd')}${box(hi, H, '#d3d6dc')}${box(L, lo, '#d3d6dc')}<polyline points="${v.map((q, i) => X(i).toFixed(1) + ',' + Y(q).toFixed(1)).join(' ')}" fill="none" stroke="#1d2433" stroke-width="2" stroke-linejoin="round"/>${T(Y(H) - 3, `不追買 ${+H.toFixed(1)}～${+hi.toFixed(1)}`)}${T(Y(lo) - 3, `不放空 ${+lo.toFixed(1)}～${+L.toFixed(1)}`)}${pl ? `<line x1="4" x2="336" y1="${Y(pl.p).toFixed(1)}" y2="${Y(pl.p).toFixed(1)}" stroke="#1f5fbf" stroke-width="1.8" stroke-dasharray="7 4"/><text x="${(X(v.length - 1) - 16).toFixed(1)}" y="${(Y(pl.p) + (py <= Y(pl.p) ? 16 : -5)).toFixed(1)}" font-size="12.5" font-weight="800" text-anchor="end" fill="#1f5fbf" stroke="#fff" stroke-width="3" paint-order="stroke">前波低點 ${+pl.p.toFixed(1)}</text>` : ''}<circle cx="${X(v.length - 1)}" cy="${py.toFixed(1)}" r="6" fill="#c62828" stroke="#fff"/><text x="${X(v.length - 1) - 10}" y="${(py < 34 ? py + 20 : py - 9).toFixed(1)}" font-size="14" font-weight="800" text-anchor="end" fill="#a01313" stroke="#fff" stroke-width="4" paint-order="stroke">${+p.toFixed(1)}</text><text x="6" y="164" font-size="12" fill="#555">${sd(d[0])}</text><text x="336" y="164" font-size="12" text-anchor="end" fill="#555">${sd(d[d.length - 1])}</text></svg>`;
 }
 function bindDisc() {
   const v = $('#vowOk'); if (v) v.onclick = () => { const D = flowNow().D; flag('vow', D); daily(D, 'read'); go('home'); };

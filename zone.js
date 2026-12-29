@@ -1,4 +1,4 @@
-/* TradeLab 股價位置 v1.9.14（純計算，只用公開收盤價，不碰畫面）
+/* TradeLab 股價位置 v1.9.22（純計算，只用公開收盤價，不碰畫面）
  * - at：這個價格在近 60 日的哪裡；low＝低點區（離最低 5% 內），bounce＝跌勢中的反彈（離高點跌 25% 以上、5 天內彈 10% 以上）
  * - range：最近一次「跌到底又反彈 15% 以上」的低點和高點，當作區間；跌破低點＝區間失效
  * - cases：自己做過、當時也在同一種位置的單（從對帳單找，不寫在程式裡）
@@ -19,6 +19,13 @@ function at(s, price) {
 }
 // 哪一種危險位置：放空看低點區；買進留倉看跌勢反彈
 const kind = (z, dir, mode) => !z ? null : dir === 'short' ? (z.low ? 'low' : null) : mode === 'over' && z.bounce ? 'bounce' : null;
+// v1.9.22 前波低點：近 60 天裡最近一次的低點（比前後兩天都低），之後反彈 5% 以上
+const PREV = 1.05;
+function prevLow(s) {
+  if (!s || s.c.length < N60) return null; const v = s.c.slice(-N60), d = s.d.slice(-N60), n = v.length, now = v[n - 1]; let mx = -Infinity;
+  for (let i = n - 2; i >= 0; i--) { mx = Math.max(mx, v[i + 1]); let ok = mx >= v[i] * PREV; for (let k = Math.max(0, i - 2); ok && k <= Math.min(n - 1, i + 2); k++) if (v[k] < v[i]) ok = false; if (ok) return { p: v[i], d: d[i], now, gap: now / v[i] - 1, broken: now < v[i] }; }
+  return null;
+}
 function range(s) {
   if (!s || s.c.length < N60) return null; const v = s.c.slice(-N60), d = s.d.slice(-N60), n = v.length, now = v[n - 1]; let L = -1;
   for (let i = 0; i < n - 1; i++) { let mx = 0; for (let j = i + 1; j < n; j++) mx = Math.max(mx, v[j]); if (mx >= v[i] * SWING && (L < 0 || v[i] <= v[L])) L = i; }
@@ -51,6 +58,6 @@ function pe(M, t, price, day) {
   const k = D[D.length - 1], from = (+k.slice(0, 4) - 10) + k.slice(4), W = D.filter(d => d >= from).map(d => P[d]).sort((a, b) => a - b), v = price / E[k], n = W.length; if (!(v > 0)) return null;
   return { v, med: n % 2 ? W[(n - 1) / 2] : (W[n / 2 - 1] + W[n / 2]) / 2, pct: W.filter(x => x <= v).length / n, n, day: k };
 }
-const api = { low5, side5, pe, series, at, kind, range, target, cases, after, pchart, N60, LOW };
+const api = { low5, side5, pe, series, at, kind, range, prevLow, PREV, target, cases, after, pchart, N60, LOW };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TLZ = api;
 })(this);
