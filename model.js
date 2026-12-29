@@ -1,4 +1,4 @@
-/* TradeLab 模型 v1.9.19（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
+/* TradeLab 模型 v1.9.25（D 組改為開盤前計畫＋真實成交）：把原始資料算成五個頁面要的數字（不碰畫面，node 可測） */
 (function (root) {
 'use strict';
 const TL = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.TL;
@@ -110,7 +110,7 @@ function build(data, now) {
   // v1.9.0：試跑前就有的部位（對帳單），賣掉時不能當成放空
   const old0 = Array.isArray(user.stmt) && user.stmt.length ? TLH.holdAt(TLH.fix(user.stmt.map(TLH.row), user.past).rows, trialStart) : {}, uFills = DL.markOld(user.fills || [], old0);
   const dAct = DL.ledger(uFills.filter(f => f.date >= runStart), { ...dOpt, check: true, plans: plansBy });   // v1.2.2：違規照實入帳
-  const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o'), px), dOpt);
+  const dPlan = DL.ledger(DL.planFills(plansBy, (t, d) => px(t, d, 'o'), px, (t, d) => uFills.some(f => f.t === t && f.date === d && !f.void)), dOpt);
   const dFillsRun = uFills.filter(f => f.date >= runStart);
   const human = DL.humanCost(dFillsRun, { ...dOpt, plans: plansBy }, dPlan);   // v1.2.2 人性成本拆解
   // ---------- v1.5.0 歷史區：券商對帳單 ----------

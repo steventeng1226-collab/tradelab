@@ -407,3 +407,14 @@ body:not(.zw20) .z20, .zw20 .z60 { display: none; } body:not(.zw20) .zw [data-zw
 .clb { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #f3f6fb; border-radius: 12px; padding: 8px 12px; margin: 8px 0; font-size: 16px; line-height: 1.4; } .clb .btn { margin: 0; min-height: 48px; flex: none; }
 /* v1.9.22 */
 .zpl { font-size: 15px; color: #1f5fbf; margin: 2px 0 0; } .zpl.ng { color: #a01313; font-weight: 700; }
+.dcd { display: flex; justify-content: space-between; gap: 4px; font-size: 13px; color: #5a6270; white-space: nowrap; }
+.fbt { display: flex; gap: 6px; flex: none; } #p3Btn { margin: 0; min-height: 40px; white-space: nowrap; font-weight: 800; }
+.p3seg { display: flex; gap: 6px; margin: 4px 0 8px; } .p3seg .btn { flex: 1; margin: 0; }
+.p3t { width: 100%; table-layout: fixed; } .p3t th, .p3t td { padding: 6px 2px; text-align: center; vertical-align: middle; } .p3t th:first-child, .p3t td:first-child { width: 22%; text-align: left; }
+.p3t small { display: block; font-size: 12px; color: #5a6270; font-weight: 400; white-space: nowrap; } .p3n b { font-size: 16px; }
+.p3i { width: 100%; font-size: 17px; padding: 6px 2px; text-align: center; border: 1px solid #9aa4b4; border-radius: 6px; } .p3i.chg { border: 2px solid #1f5fbf; background: #eef4ff; }
+.p3d b { color: #0a7f32; font-size: 18px; } .p3u b { color: #c00000; font-size: 18px; } .p3b { color: #6b7280; font-size: 15px; }
+.p3t th:nth-child(2), .p3t td:nth-child(2) { width: 25%; } .p3t th:first-child, .p3t td:first-child { width: 21%; } .p3i { font-size: 16px; padding: 6px 0; -moz-appearance: textfield; } .p3i::-webkit-inner-spin-button, .p3i::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#main[data-p=home] .fbt .btn { padding: 0 8px; font-size: 14.5px; min-height: 40px; } .fbt { gap: 4px; }
+.flow > .ch { flex-wrap: wrap; } .flow > .ch > b { white-space: nowrap; } .flow > .ch > .fbt { margin-left: auto; }
+.pkb { margin: 8px 0; padding: 8px; border: 1px dashed #1f5fbf; border-radius: 8px; background: #f3f7ff; } .pkb input[type=text], .pkb #pPickC { width: 100%; margin-top: 6px; font-size: 16px; } .pkn { margin: 4px 0; padding: 6px 8px; background: #fff4d6; border-radius: 6px; font-size: 16px; }

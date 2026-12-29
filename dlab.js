@@ -159,11 +159,13 @@ function ledger(fillsIn, opt) {
 
 // 計畫線：原始計畫轉成開盤價成交的假想成交
 // v1.9.3：寫「當沖」的計畫當天結束——碰到停損用停損價（跳空就用開盤價），沒碰到用收盤價
-function planFills(plansBy, openPx, px) {
+// v1.9.24：二選一（pick）的計畫只算實際有成交的那一檔；兩檔都沒做就都不算
+function planFills(plansBy, openPx, px, traded) {
   const out = [], held = {};
   for (const d of Object.keys(plansBy).sort()) {
-    const p = plansBy[d];
+    const p = plansBy[d], pk = p.pick && traded && (p.items || []).filter(x => x.act === 'open').length === 2;
     for (const it of p.items || []) {
+      if (pk && it.act === 'open' && !traded(it.t, d)) continue;
       const o = openPx(it.t, d); if (o == null) continue;
       if (it.act === 'open' && it.maxLots > 0) {
         const cur = held[it.t] || 0, dir = it.dir === 'short' ? -1 : 1;
