@@ -15,8 +15,8 @@ const KINDS = { '現買': { side: 1, cr: 'cash' }, '現賣': { side: -1, cr: 'ca
   '券賣': { side: -1, cr: 'short' }, '券買': { side: 1, cr: 'short' } };
 const FEE_RATE = 0.001425, FEE_MIN = 20, TAX_STK = 0.003, TAX_DT = 0.0015, TAX_ETF = 0.001, SBL_FEE = 0.0008, MARGIN_LOAN = 0.6;
 const STATUS_TEXT = { ok: '計畫內', exit: '出場', noplan: '計畫外進場', over: '超過計畫張數', dir: '方向與計畫不同', reverse: '反手（先出清再進場）',
-  max2: '超過 2 檔', noshort: '0053 不開放放空', notstock: '標的錯誤', late: '補登計畫', old: 'App 開始前的部位，不算進 D 組' };
-const VIOL = new Set(['noplan', 'over', 'dir', 'reverse', 'max2', 'noshort']);   // v1.2.2：違規照實入帳、只標記（不再擋下）
+  max2: '超過 2 檔', pick2: '二選一卻兩檔都做', noshort: '0053 不開放放空', notstock: '標的錯誤', late: '補登計畫', old: 'App 開始前的部位，不算進 D 組' };
+const VIOL = new Set(['noplan', 'over', 'dir', 'reverse', 'max2', 'pick2', 'noshort']);   // v1.2.2：違規照實入帳、只標記（不再擋下）
 
 const fl = x => Math.floor(x + 1e-9);
 function fee(amount, disc) { return amount > 0 ? Math.max(FEE_MIN, fl(amount * FEE_RATE * disc)) : 0; }
@@ -89,6 +89,7 @@ function ledger(fillsIn, opt) {
         else if (item.dir !== dir) r.status = 'dir';
         else if ((entryUsed[d + '|' + t] || 0) + sh > item.maxLots * 1000) r.status = 'over';
         else if (p.sh === 0 && held >= 2) r.status = 'max2';
+        else if (plan.pick && (plan.items || []).some(x => x.act === 'open' && x.t !== t && entryUsed[d + '|' + x.t])) r.status = 'pick2';   // v1.9.26
         else r.status = plan.late ? 'late' : 'ok';
         entryUsed[d + '|' + t] = (entryUsed[d + '|' + t] || 0) + sh;
         if (VIOL.has(r.status)) r.viol = true;   // 照實入帳，只標記違規

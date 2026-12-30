@@ -125,11 +125,16 @@ function goal(items, amount, disc) {
   const all = find(I), loss = I.reduce((a, o) => a - gainAt(o, stopPrice(o.dir, o.entry), disc), 0); return all && { ...all, loss, need: loss / (loss + all.g), one: I.length > 1 ? I.map(o => (find([o]) || { p: [null] }).p[0]) : [] };
 }
 // 理由失效檢查：昨收、停損價這兩種可以用 5 分 K 自動檢查（看每根 K 的收盤價，從進場那根的下一根開始）
-function invalCheck({ dir, inval, stop, bars, ref, entry, exits }) {
-  const level = /昨收/.test(inval || '') ? ref : /停損/.test(inval || '') ? stop : null;
-  if (!level || !entry || !bars || bars.length < 6) return null;
-  const e = hm(entry), i0 = bars.findIndex((b, i) => e >= b[0] && (i + 1 >= bars.length || e < bars[i + 1][0]));
-  const hit = bars.slice(Math.max(0, i0) + 1).find(b => dir === 'short' ? b[4] > level : b[4] < level), end = (exits || []).map(hm).sort().pop() || null;
+// v1.9.26：再加「大盤翻紅／翻黑」（用加權 5 分 K 和前一天收盤 ix）和「創當天新高／新低」（進場後超過進場前的最高／最低）
+function invalCheck({ dir, inval, stop, bars, ref, entry, exits, ix }) {
+  const iv = inval || '', mk = /大盤/.test(iv), nh = /新高|新低/.test(iv), B = mk ? ix && ix.bars : bars;
+  const level = mk ? ix && ix.ref : /昨收/.test(iv) ? ref : /停損/.test(iv) ? stop : nh ? -1 : null;
+  if (!level || !entry || !B || B.length < 6) return null;
+  const e = hm(entry), i0 = B.findIndex((b, i) => e >= b[0] && (i + 1 >= B.length || e < B[i + 1][0])), end = (exits || []).map(hm).sort().pop() || null;
+  let hit;
+  if (nh) { const pre = B.slice(0, Math.max(0, i0) + 1), hi = Math.max(...pre.map(b => b[2])), lo = Math.min(...pre.map(b => b[3])); hit = B.slice(Math.max(0, i0) + 1).find(b => /新高/.test(iv) ? b[2] > hi : b[3] < lo); }
+  else if (mk) hit = B.slice(Math.max(0, i0) + 1).find(b => /翻紅/.test(iv) ? b[4] > level : b[4] < level);
+  else hit = B.slice(Math.max(0, i0) + 1).find(b => dir === 'short' ? b[4] > level : b[4] < level);
   if (!hit) return { level, at: null, end };
   return { level, at: hit[0], end, late: end ? Math.max(0, mins(end) - mins(hit[0])) : null };
 }
@@ -170,7 +175,7 @@ function judge(fills, c) {
   const E = episodes(fills), Q = obey(fills, c.barsOf, c.days), H = {}, own = new Map(); E.forEach(e => e.F.forEach(f => own.set(f, e))); let day = null, lost = 0;
   const op = (e, f) => (side(f.kind) < 0) === (e.dir === 'short'), add = (e, k) => { if (!e.V.includes(k)) e.V.push(k); };
   for (const e of E) { const O = e.F.filter(f => op(e, f)), p = c.plans[e.d0], it = p && (p.items || []).find(x => x.t === e.t && x.act === 'open' && x.dir === e.dir);
-    if (!it || O.some(f => ['noplan', 'dir', 'reverse', 'max2', 'noshort'].includes(f.status))) add(e, 'noplan'); else if (p.late) add(e, 'late');
+    if (!it || O.some(f => ['noplan', 'dir', 'reverse', 'max2', 'pick2', 'noshort'].includes(f.status))) add(e, 'noplan'); else if (p.late) add(e, 'late');
     if (hm(O[0].time) && hm(O[0].time) < '09:30' && !(it && !p.late)) add(e, 'early');
     if (e.t !== '0053' && c.dayPnl(c.prevTd(e.d0), e.t) > 0) add(e, 'afterwin');
     const q = Q.find(x => x.t === e.t && x.d0 === e.d0 && Math.abs(x.pnl - e.pnl) < 1); e.obey = q ? q.kept : null; if (q && q.touch) e.touch = q.touch; if (q && q.kept === false) add(e, 'stop'); }
