@@ -421,3 +421,4 @@ body:not(.zw20) .z20, .zw20 .z60 { display: none; } body:not(.zw20) .zw [data-zw
 .clt { display: block; font-size: 13px; color: #5a6270; font-weight: 400; }
 .ixs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; } .ixs > div { background: #f3f6fb; border-radius: 8px; padding: 6px 4px; text-align: center; } .ixs span, .ixs small { display: block; font-size: 12.5px; color: #5a6270; } .ixs b { font-size: 22px; }
 .ixc td .up { color: #c00000; } .ixc td .dn { color: #0a7f32; } .stopno.inv { border-color: #c00000; }
+.vow.vst .vr span { white-space: normal; } .vow.vst .vr { padding: 6px 0; }
